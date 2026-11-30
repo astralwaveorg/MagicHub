@@ -1,0 +1,593 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+const bodyLimit = 2 << 20
+const maxNodes = 120
+
+var hostname = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
+var uuid = regexp.MustCompile(`^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$`)
+var protocolFields = map[string]string{
+	"ss":        "cipher password",
+	"trojan":    "password sni alpn network ws-opts grpc-opts",
+	"vless":     "uuid tls servername network ws-opts grpc-opts reality-opts client-fingerprint flow alpn packet-encoding",
+	"vmess":     "uuid alterId cipher tls servername network ws-opts grpc-opts client-fingerprint alpn",
+	"hysteria2": "password sni alpn obfs obfs-password",
+	"wireguard": "ip ipv6 private-key public-key pre-shared-key reserved mtu allowed-ips",
+}
+var ssCiphers = map[string]bool{
+	"aes-128-gcm": true, "aes-192-gcm": true, "aes-256-gcm": true, "chacha20-ietf-poly1305": true, "xchacha20-ietf-poly1305": true,
+	"2022-blake3-aes-128-gcm": true, "2022-blake3-aes-256-gcm": true, "2022-blake3-chacha20-poly1305": true,
+}
+var blocked = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2002::/16"), netip.MustParsePrefix("64:ff9b::/96"),
+}
+
+func public(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.Zone() != "" {
+		return false
+	}
+	if ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
+		return false
+	}
+	for _, p := range blocked {
+		if p.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+func lookup(ctx context.Context, host string, local bool) ([]netip.Addr, error) {
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(addrs) == 0 {
+		return nil, errors.New("DNS 查询失败")
+	}
+	for _, a := range addrs {
+		if a.IsLoopback() && local {
+			continue
+		}
+		if !public(a) {
+			return nil, errors.New("目标包含非公网地址")
+		}
+	}
+	return addrs, nil
+}
+func externalURL(raw string, local bool) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && !(local && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
+		return nil, errors.New("地址须为 HTTPS，且不得包含用户信息或片段")
+	}
+	return u, nil
+}
+func fetch(ctx context.Context, raw string, local bool) ([]byte, error) {
+	u, err := externalURL(raw, local)
+	if err != nil {
+		return nil, err
+	}
+	tr := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, e := net.SplitHostPort(addr)
+		if e != nil {
+			return nil, e
+		}
+		ips, e := lookup(ctx, host, local)
+		if e != nil {
+			return nil, e
+		}
+		d := &net.Dialer{Timeout: 4 * time.Second}
+		for _, ip := range ips {
+			c, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if err == nil {
+				return c, nil
+			}
+		}
+		return nil, errors.New("连接失败")
+	}, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 8 * time.Second}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, Timeout: 15 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) > 3 {
+			return errors.New("重定向次数过多")
+		}
+		_, e := externalURL(r.URL.String(), local)
+		return e
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, errors.New("无法创建请求")
+	}
+	req.Header.Set("User-Agent", "Mihomo/1.19 MagicHub")
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, errors.New("上游连接失败或超时")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("上游 HTTP %d", res.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, bodyLimit+1))
+	if err != nil || len(b) > bodyLimit {
+		return nil, errors.New("响应无法读取或超过 2 MiB")
+	}
+	return b, nil
+}
+func str(m Proxy, k string) string { v, _ := m[k].(string); return v }
+func nint(v any) int {
+	switch i := v.(type) {
+	case int:
+		return i
+	case float64:
+		if i == float64(int(i)) {
+			return int(i)
+		}
+	case json.Number:
+		j, _ := strconv.Atoi(string(i))
+		return j
+	}
+	return 0
+}
+func safeText(s string, n int) bool {
+	return s != "" && len(s) <= n && !strings.ContainsAny(s, "\x00\r\n\t")
+}
+func isHost(s string) bool {
+	if ip, e := netip.ParseAddr(s); e == nil {
+		return ip.Zone() == ""
+	}
+	return hostname.MatchString(s) && !strings.HasSuffix(s, ".local") && strings.Contains(s, ".")
+}
+func allowed(value, options string) bool {
+	return strings.Contains(" "+options+" ", " "+value+" ") && value != "" && !strings.Contains(value, " ")
+}
+func nodeReason(m Proxy, local bool) string {
+	proto := str(m, "type")
+	keys, ok := protocolFields[proto]
+	if !ok {
+		return "协议未列入转换能力范围"
+	}
+	port := nint(m["port"])
+	host := str(m, "server")
+	if !safeText(str(m, "name"), 256) || !isHost(host) || port < 1 || port > 65535 {
+		return "名称、服务器或端口无效"
+	}
+	if ip, e := netip.ParseAddr(host); e == nil && !public(ip) && !(local && ip.IsLoopback()) {
+		return "服务器使用非公网地址"
+	}
+	for k, v := range m {
+		if !allowed(k, "name type server port udp tfo skip-cert-verify "+keys) {
+			return "包含尚未支持的连接字段"
+		}
+		switch k {
+		case "tls", "udp", "tfo":
+			if _, ok := v.(bool); !ok {
+				return "布尔设置无效"
+			}
+		case "skip-cert-verify":
+			if v != false {
+				return "不接纳关闭 TLS 验证的节点"
+			}
+		case "port", "alterId", "mtu":
+			if nint(v) == 0 && !(k == "alterId" && fmt.Sprint(v) == "0") {
+				return "数值字段无效"
+			}
+		case "alpn", "allowed-ips":
+			l, ok := v.([]any)
+			if !ok || len(l) > 16 {
+				return "列表字段无效"
+			}
+			for _, x := range l {
+				s, ok := x.(string)
+				if !ok || !safeText(s, 250) {
+					return "列表字段无效"
+				}
+			}
+		case "reserved":
+			l, ok := v.([]any)
+			if !ok || len(l) != 3 {
+				return "WireGuard reserved 无效"
+			}
+			for _, x := range l {
+				if nint(x) < 0 || nint(x) > 255 || (nint(x) == 0 && fmt.Sprint(x) != "0") {
+					return "WireGuard reserved 无效"
+				}
+			}
+		case "ws-opts", "grpc-opts", "reality-opts":
+			if !validTransport(k, v) {
+				return "传输设置含未支持字段"
+			}
+		default:
+			if s, ok := v.(string); !ok || !safeText(s, 512) {
+				return "文本连接字段无效"
+			}
+		}
+	}
+	if allowed(proto, "ss trojan hysteria2") && str(m, "password") == "" {
+		return "缺少认证密码"
+	}
+	if proto == "ss" && !ssCiphers[str(m, "cipher")] {
+		return "Shadowsocks 加密方式不在支持范围"
+	}
+	if allowed(proto, "vless vmess") && !uuid.MatchString(str(m, "uuid")) {
+		return "缺少有效 UUID"
+	}
+	if proto == "wireguard" && (str(m, "ip") == "" || str(m, "private-key") == "" || str(m, "public-key") == "") {
+		return "缺少 WireGuard 地址或密钥"
+	}
+	if v := str(m, "network"); v != "" && !allowed(v, "tcp ws grpc") {
+		return "传输类型不在支持范围"
+	}
+	return ""
+}
+func validTransport(k string, v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok || len(m) > 8 {
+		return false
+	}
+	choices := map[string]string{"ws-opts": "path headers", "grpc-opts": "grpc-service-name", "reality-opts": "public-key short-id"}
+	for key, v := range m {
+		if !allowed(key, choices[k]) {
+			return false
+		}
+		if key == "headers" {
+			h, ok := v.(map[string]any)
+			if !ok || len(h) > 1 {
+				return false
+			}
+			for hk, hv := range h {
+				s, ok := hv.(string)
+				if !strings.EqualFold(hk, "host") || !ok || !safeText(s, 255) {
+					return false
+				}
+			}
+		} else if s, ok := v.(string); !ok || !safeText(s, 512) {
+			return false
+		}
+	}
+	return true
+}
+func decode64(s string) ([]byte, error) {
+	for _, e := range []*base64.Encoding{base64.RawURLEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.StdEncoding} {
+		if b, err := e.DecodeString(s); err == nil {
+			return b, nil
+		}
+	}
+	return nil, errors.New("base64 格式无效")
+}
+func ssURI(line string) (Proxy, bool) {
+	raw, frag, _ := strings.Cut(strings.TrimPrefix(line, "ss://"), "#")
+	name, e := url.PathUnescape(frag)
+	if e != nil {
+		return nil, false
+	}
+	if strings.Contains(raw, "?") {
+		return nil, false
+	}
+	cred, host, found := strings.Cut(raw, "@")
+	if !found {
+		b, e := decode64(raw)
+		if e != nil {
+			return nil, false
+		}
+		i := strings.LastIndexByte(string(b), '@')
+		if i < 0 {
+			return nil, false
+		}
+		cred, host = string(b[:i]), string(b[i+1:])
+	} else {
+		cred, e = url.PathUnescape(cred)
+		if e != nil {
+			return nil, false
+		}
+		if b, e := decode64(cred); e == nil {
+			cred = string(b)
+		}
+	}
+	cipher, password, ok := strings.Cut(cred, ":")
+	if !ok {
+		return nil, false
+	}
+	server, p, e := net.SplitHostPort(strings.TrimSuffix(host, "/"))
+	if e != nil {
+		return nil, false
+	}
+	port, e := strconv.Atoi(p)
+	if e != nil {
+		return nil, false
+	}
+	if name == "" {
+		name = server
+	}
+	return Proxy{"name": name, "type": "ss", "server": server, "port": port, "cipher": cipher, "password": password}, true
+}
+func uriNode(line string) (Proxy, bool) {
+	if strings.HasPrefix(line, "ss://") {
+		return ssURI(line)
+	}
+	u, e := url.Parse(line)
+	if e != nil || u.User == nil || u.Hostname() == "" {
+		return nil, false
+	}
+	p, e := strconv.Atoi(u.Port())
+	if e != nil {
+		return nil, false
+	}
+	q, e := url.ParseQuery(u.RawQuery)
+	if e != nil {
+		return nil, false
+	}
+	name := u.Fragment
+	if name == "" {
+		name = u.Hostname()
+	}
+	m := Proxy{"type": u.Scheme, "name": name, "server": u.Hostname(), "port": p}
+	if u.Path != "" && u.Path != "/" {
+		return nil, false
+	}
+	if _, has := u.User.Password(); has {
+		return nil, false
+	}
+	switch u.Scheme {
+	case "trojan", "hysteria2", "hy2":
+		if u.Scheme == "hy2" {
+			m["type"] = "hysteria2"
+		}
+		m["password"] = u.User.Username()
+		for k, v := range q {
+			if len(v) != 1 {
+				return nil, false
+			}
+			switch k {
+			case "sni", "obfs", "obfs-password":
+				m[k] = v[0]
+			case "insecure", "allowInsecure":
+				if v[0] != "0" && v[0] != "false" {
+					return nil, false
+				}
+			case "alpn":
+				l := []any{}
+				for _, s := range strings.Split(v[0], ",") {
+					l = append(l, s)
+				}
+				m[k] = l
+			default:
+				return nil, false
+			}
+		}
+	case "vless":
+		m["uuid"] = u.User.Username()
+		for k, v := range q {
+			if len(v) != 1 {
+				return nil, false
+			}
+			s := v[0]
+			switch k {
+			case "type":
+				m["network"] = s
+			case "sni":
+				m["servername"] = s
+			case "encryption":
+				if s != "none" {
+					return nil, false
+				}
+			case "security":
+				if s == "tls" {
+					m["tls"] = true
+				} else if s != "none" {
+					return nil, false
+				}
+			case "fp":
+				m["client-fingerprint"] = s
+			case "flow":
+				if s != "" {
+					m["flow"] = s
+				}
+			default:
+				return nil, false
+			}
+		}
+	default:
+		return nil, false
+	}
+	return m, true
+}
+func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
+	rej := map[string]int{}
+	var doc struct {
+		Proxies []Proxy `yaml:"proxies"`
+	}
+	if yaml.Unmarshal(b, &doc) == nil && len(doc.Proxies) > 0 {
+		if len(doc.Proxies) > maxNodes {
+			return nil, nil, errors.New("来源超过 120 节点，需拆分")
+		}
+		return doc.Proxies, rej, nil
+	}
+	s := strings.TrimSpace(string(b))
+	if b, e := decode64(s); e == nil {
+		s = strings.TrimSpace(string(b))
+	}
+	var nodes []Proxy
+	lines := strings.Split(s, "\n")
+	if len(lines) > maxNodes+16 {
+		return nil, nil, errors.New("来源超过输入上限")
+	}
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if m, ok := uriNode(line); ok {
+			nodes = append(nodes, m)
+		} else {
+			rej["URI 协议或连接参数未获支持"]++
+		}
+	}
+	if len(nodes) == 0 {
+		return nil, rej, errors.New("上游未提供可识别节点")
+	}
+	return nodes, rej, nil
+}
+
+type Converter struct{ Base, Revision string }
+
+func (c Converter) render(ctx context.Context, nodes []Proxy, target string) (map[string]Proxy, error) {
+	b, err := yaml.Marshal(map[string]any{"proxies": nodes})
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > 61440 {
+		return nil, errors.New("转换分批超限")
+	}
+	q := url.Values{"target": {target}, "list": {"true"}, "url": {"data:text/yaml;base64," + base64.StdEncoding.EncodeToString(b)}, "expand": {"false"}, "emoji": {"false"}, "append_type": {"false"}, "config": {"data:,enable_rule_generator%3Dfalse"}}
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Base+"/sub?"+q.Encode(), nil)
+	if err != nil {
+		return nil, errors.New("转换器地址无效")
+	}
+	cl := http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	rsp, err := cl.Do(req)
+	if err != nil {
+		return nil, errors.New("OmniSub 连接失败")
+	}
+	defer rsp.Body.Close()
+	if rsp.StatusCode != 200 {
+		return nil, fmt.Errorf("OmniSub HTTP %d", rsp.StatusCode)
+	}
+	out, err := io.ReadAll(io.LimitReader(rsp.Body, bodyLimit+1))
+	if err != nil || len(out) > bodyLimit {
+		return nil, errors.New("OmniSub 响应超限")
+	}
+	var p struct {
+		Proxies []Proxy `yaml:"proxies"`
+	}
+	if yaml.Unmarshal(out, &p) != nil {
+		return nil, errors.New("OmniSub 响应不是节点列表")
+	}
+	r := map[string]Proxy{}
+	for _, m := range p.Proxies {
+		name := str(m, "name")
+		if name == "" || r[name] != nil {
+			return nil, errors.New("OmniSub 返回无效节点标识")
+		}
+		r[name] = m
+	}
+	return r, nil
+}
+func semantic(m Proxy, target string) []byte {
+	n := Proxy{}
+	for k, v := range m {
+		if k == "name" {
+			continue
+		}
+		if (k == "udp" || k == "tfo" || k == "tls" || k == "skip-cert-verify") && v == false {
+			continue
+		}
+		if k == "network" && v == "tcp" {
+			continue
+		}
+		if k == "alterId" && nint(v) == 0 {
+			continue
+		}
+		if k == "auth" && target == "stash" && str(m, "type") == "hysteria2" {
+			k = "password"
+		}
+		n[k] = v
+	}
+	b, _ := json.Marshal(n)
+	return b
+}
+func exact(input, output Proxy, target string) bool {
+	return output != nil && bytes.Equal(semantic(input, "clash"), semantic(output, target))
+}
+func convert(ctx context.Context, c Converter, source Source, b []byte, local bool) ([]Asset, map[string]int, error) {
+	ns, r, e := splitNodes(b)
+	if e != nil {
+		return nil, r, e
+	}
+	var as []Asset
+	var batch []Proxy
+	originals := map[string]Asset{}
+	for _, m := range ns {
+		if reason := nodeReason(m, local); reason != "" {
+			r[reason]++
+			continue
+		}
+		typ := str(m, "type")
+		if typ == "wireguard" && source.Kind != "wireguard" {
+			r["WireGuard 必须作为专用来源添加"]++
+			continue
+		}
+		if source.Kind == "wireguard" && typ != "wireguard" {
+			r["专用来源只接纳 WireGuard"]++
+			continue
+		}
+		rev := digest(semantic(m, "clash"))
+		id := digest([]byte(source.ID + ":" + rev))[:20]
+		if _, ok := originals[id]; ok {
+			r["来源内重复连接"]++
+			continue
+		}
+		originals[id] = Asset{ID: id, Source: source.ID, Name: str(m, "name"), Protocol: typ, Revision: rev}
+		m["name"] = id
+		batch = append(batch, m)
+	}
+	for i := 0; i < len(batch); i += 8 {
+		end := min(i+8, len(batch))
+		sub := batch[i:end]
+		mh, e := c.render(ctx, sub, "clash")
+		if e != nil {
+			return nil, r, e
+		}
+		var stInput []Proxy
+		for _, m := range sub {
+			if str(m, "type") != "wireguard" {
+				stInput = append(stInput, m)
+			}
+		}
+		st := map[string]Proxy{}
+		if len(stInput) > 0 {
+			st, e = c.render(ctx, stInput, "stash")
+			if e != nil {
+				return nil, r, e
+			}
+		}
+		for _, m := range sub {
+			id := str(m, "name")
+			a := originals[id]
+			if !exact(m, mh[id], "clash") {
+				r["Mihomo 无法确认完整保留连接参数"]++
+				continue
+			}
+			a.Mihomo = mh[id]
+			if a.Protocol == "wireguard" {
+				a.StashReason = "Stash 未开放 WireGuard 交付"
+			} else if exact(m, st[id], "stash") {
+				a.Stash = st[id]
+			} else {
+				a.StashReason = "Stash 未完整保留连接参数"
+			}
+			as = append(as, a)
+		}
+	}
+	if len(as) == 0 {
+		return nil, r, errors.New("没有可以无损接纳的节点")
+	}
+	return as, r, nil
+}

@@ -1,0 +1,322 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []byte, seq uint64) error {
+	st, e := h.store.read()
+	if e != nil {
+		return e
+	}
+	s, ok := st.Sources[id]
+	if !ok || s.Revision != revision {
+		return bad("来源已改变")
+	}
+	b := uploaded
+	if b == nil {
+		if s.Kind == "subscription" {
+			b, e = fetch(ctx, s.Input, h.local)
+		} else if s.Kind != "vps" {
+			b = []byte(s.Input)
+		} else {
+			return bad("VPS 等待推送")
+		}
+	}
+	var nodes []Asset
+	var excluded map[string]int
+	if e == nil {
+		nodes, excluded, e = convert(ctx, h.converter, s, b, h.local)
+	}
+	cause := e
+	e = h.store.change(func(st *State) error {
+		current, ok := st.Sources[id]
+		if !ok || current.Revision != revision || (seq > 0 && seq <= current.Sequence) {
+			return bad("来源已改变或推送序号过期")
+		}
+		current.Checked = time.Now().UTC()
+		current.Excluded = excluded
+		if cause == nil && current.Count >= 5 && len(nodes)*2 < current.Count {
+			cause = errors.New("节点减少超过一半，保留上次快照")
+		}
+		if cause != nil {
+			current.Status = cause.Error()
+			current.FailureCount++
+			current.RetryAt = current.Checked.Add(time.Duration(1<<min(current.FailureCount, 6)) * time.Minute)
+			event(st, "来源同步失败", id+" "+current.Status)
+		} else {
+			existing := map[string]Asset{}
+			for key, a := range st.Assets {
+				if a.Source == id {
+					existing[key] = a
+					delete(st.Assets, key)
+				}
+			}
+			for _, a := range nodes {
+				if previous, ok := existing[a.ID]; ok && previous.Revision == a.Revision {
+					a.Evidence = previous.Evidence
+				}
+				st.Assets[a.ID] = a
+			}
+			current.Status = "已同步"
+			current.RetryAt = time.Time{}
+			current.FailureCount = 0
+			current.Count = len(nodes)
+			if seq > 0 {
+				current.Sequence = seq
+			}
+			event(st, "来源已同步", id)
+			h.publishAll(st)
+		}
+		st.Sources[id] = current
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	return cause
+}
+
+type observation struct{ Region string }
+
+func (h *Hub) probe(ctx context.Context, a Asset, target string) (observation, error, bool) {
+	// Resolve once and pass the vetted IP to the probe engine. Explicit SNI retains the original DNS identity.
+	host := str(a.Mihomo, "server")
+	ips, e := lookup(ctx, host, h.local)
+	if e != nil {
+		return observation{}, e, false
+	}
+	p := cloneProxy(a.Mihomo)
+	p["server"] = ips[0].String()
+	if allowed(a.Protocol, "trojan hysteria2") && str(p, "sni") == "" {
+		p["sni"] = host
+	}
+	if allowed(a.Protocol, "vless vmess") && p["tls"] == true && str(p, "servername") == "" {
+		p["servername"] = host
+	}
+	if str(p, "network") == "ws" && p["ws-opts"] == nil {
+		p["ws-opts"] = map[string]any{"headers": map[string]any{"Host": host}}
+	}
+	if w, ok := p["ws-opts"].(map[string]any); ok && w["headers"] == nil {
+		copy := map[string]any{}
+		for k, v := range w {
+			copy[k] = v
+		}
+		copy["headers"] = map[string]any{"Host": host}
+		p["ws-opts"] = copy
+	}
+	p["name"] = "probe"
+	bind, e := net.Listen("tcp4", "127.0.0.1:0")
+	if e != nil {
+		return observation{}, e, true
+	}
+	port := bind.Addr().(*net.TCPAddr).Port
+	_ = bind.Close()
+	dir, e := os.MkdirTemp("", "magichub-probe-")
+	if e != nil {
+		return observation{}, e, true
+	}
+	defer os.RemoveAll(dir)
+	pwd := random(18)
+	config := map[string]any{"mixed-port": port, "bind-address": "127.0.0.1", "allow-lan": false, "mode": "rule", "log-level": "silent",
+		"authentication": []string{"probe:" + pwd}, "proxies": []Proxy{p}, "rules": []string{"MATCH,probe"}}
+	b, e := yaml.Marshal(config)
+	if e != nil {
+		return observation{}, e, true
+	}
+	path := filepath.Join(dir, "probe.yaml")
+	if e = os.WriteFile(path, b, 0600); e != nil {
+		return observation{}, e, true
+	}
+	procctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(procctx, h.engine, "-d", dir, "-f", path)
+	if e = cmd.Start(); e != nil {
+		return observation{}, errors.New("Mihomo 无法启动"), true
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	started := false
+	for i := 0; i < 45; i++ {
+		conn, e := net.DialTimeout("tcp", addr, 80*time.Millisecond)
+		if e == nil {
+			conn.Close()
+			started = true
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return observation{}, ctx.Err(), true
+		case <-time.After(60 * time.Millisecond):
+		}
+	}
+	if !started {
+		return observation{}, errors.New("Mihomo 未就绪或不接纳该节点"), true
+	}
+	proxy := &url.URL{Scheme: "http", Host: addr, User: url.UserPassword("probe", pwd)}
+	response, e := probeHTTP(ctx, target, proxy)
+	return response, e, false
+}
+func probeHTTP(ctx context.Context, target string, proxy *url.URL) (observation, error) {
+	tr := &http.Transport{DisableKeepAlives: true, TLSHandshakeTimeout: 4 * time.Second}
+	if proxy != nil {
+		tr.Proxy = http.ProxyURL(proxy)
+	}
+	cl := &http.Client{Transport: tr, Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, e := http.NewRequestWithContext(ctx, "GET", target, nil)
+	if e != nil {
+		return observation{}, e
+	}
+	r, e := cl.Do(req)
+	if e != nil {
+		return observation{}, errors.New("测试端点无有效响应")
+	}
+	defer r.Body.Close()
+	b, e := io.ReadAll(io.LimitReader(r.Body, 8193))
+	if e != nil || len(b) > 8192 || r.StatusCode != 200 {
+		return observation{}, errors.New("测试端点无有效响应")
+	}
+	var region string
+	for _, line := range strings.Split(string(b), "\n") {
+		k, v, _ := strings.Cut(line, "=")
+		if k == "loc" && len(v) == 2 && v[0] >= 'A' && v[0] <= 'Z' && v[1] >= 'A' && v[1] <= 'Z' {
+			region = v
+		}
+	}
+	if region == "" {
+		return observation{}, errors.New("测试端点返回无法验证")
+	}
+	return observation{region}, nil
+}
+func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) error {
+	st, e := h.store.read()
+	if e != nil {
+		return e
+	}
+	var as []Asset
+	for _, a := range st.Assets {
+		if source != "" && a.Source != source || id != "" && a.ID != id {
+			continue
+		}
+		// WireGuard access-role material stays segregated; no internet test implies no proxy eligibility.
+		if a.Protocol == "wireguard" {
+			continue
+		}
+		if id == "" && time.Since(a.Evidence.Checked) < 5*time.Minute {
+			continue
+		}
+		as = append(as, a)
+	}
+	sort.Slice(as, func(i, j int) bool {
+		if as[i].Evidence.Checked.Equal(as[j].Evidence.Checked) {
+			return as[i].ID < as[j].ID
+		}
+		return as[i].Evidence.Checked.Before(as[j].Evidence.Checked)
+	})
+	if len(as) == 0 {
+		return bad("当前范围没有待测节点")
+	}
+	as = as[:min(budget, len(as))]
+	cctx, cc := context.WithTimeout(ctx, 8*time.Second)
+	_, direct := probeHTTP(cctx, h.probeURL, nil)
+	cc()
+	results := map[string]Evidence{}
+	degraded := false
+	for _, a := range as {
+		pctx, pc := context.WithTimeout(ctx, 11*time.Second)
+		obs, err, engineError := h.probe(pctx, a, h.probeURL)
+		pc()
+		e := a.Evidence
+		now := time.Now().UTC()
+		e.Checked = now
+		switch {
+		case err == nil:
+			e.Status = "基础可达"
+			e.Failures = 0
+			e.ExitRegion = obs.Region
+			e.Until = now.Add(36 * time.Hour)
+		case engineError || direct != nil:
+			degraded = true
+			e.Status = "探测器或共同目标异常；保留未过期证据"
+		default:
+			if time.Since(a.Evidence.Checked) >= 5*time.Minute {
+				e.Failures++
+			}
+			e.Status = "连接复测待确认"
+			if e.Failures >= 3 {
+				e.Until = time.Time{}
+				e.Status = "连续连接失败"
+			}
+		}
+		results[a.ID] = e
+	}
+	return h.store.change(func(st *State) error {
+		for _, a := range as {
+			if cur, ok := st.Assets[a.ID]; ok && cur.Revision == a.Revision {
+				cur.Evidence = results[a.ID]
+				st.Assets[a.ID] = cur
+			}
+		}
+		if degraded {
+			recent := false
+			for _, ev := range st.Events {
+				if ev.Action == "探测降级" && time.Since(ev.At) < time.Hour {
+					recent = true
+				}
+			}
+			if !recent {
+				event(st, "探测降级", "共同目标或探测器异常；未批量扣除有效证据")
+			}
+		}
+		event(st, "探测完成", fmt.Sprintf("%d 个节点", len(as)))
+		h.publishAll(st)
+		return nil
+	})
+}
+func (h *Hub) schedule(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	var next time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		st, err := h.store.read()
+		if err != nil {
+			continue
+		}
+		_ = h.store.change(func(st *State) error { h.publishAll(st); return nil })
+		if time.Now().Before(next) {
+			continue
+		}
+		next = time.Now().Add(time.Duration(st.Settings.IntervalMinutes) * time.Minute)
+		select {
+		case h.work <- struct{}{}:
+		default:
+			continue
+		}
+		for _, s := range st.Sources {
+			if s.Kind == "subscription" && !time.Now().Before(s.RetryAt) {
+				_ = h.syncSource(ctx, s.ID, s.Revision, nil, 0)
+			}
+		}
+		_ = h.probeBatch(ctx, "", "", st.Settings.Budget)
+		<-h.work
+	}
+}
