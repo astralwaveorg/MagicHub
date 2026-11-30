@@ -41,7 +41,7 @@ func TestStrictFirstMatchAndNoDirectFallback(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !strings.Contains(string(b), "MATCH,PROXY") || strings.Count(string(b), "- REJECT") != 2 {
+	if !strings.Contains(string(b), "MATCH,PROXY") || strings.Count(string(b), "- REJECT") != 3 {
 		t.Fatal(string(b))
 	}
 }

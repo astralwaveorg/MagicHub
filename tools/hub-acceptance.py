@@ -49,7 +49,10 @@ def wait_tcp(p, host, port_nr):
 
 
 def acceptance(work):
-    ss_port_a, ss_port_b, hub_port = port(), port(), port()
+    with socket.socket() as a_socket, socket.socket() as b_socket, socket.socket() as hub_socket:
+        for sock in (a_socket,b_socket,hub_socket):
+            sock.bind(("127.0.0.1",0))
+        ss_port_a, ss_port_b, hub_port = [sock.getsockname()[1] for sock in (a_socket,b_socket,hub_socket)]
     counters = {"via": 0, "failed": False, "replace": False}
     ruleset = b"payload:\n  - DOMAIN-SUFFIX,example.net\n"
     def sub(port_nr, secret):
@@ -84,27 +87,24 @@ def acceptance(work):
     threading.Thread(target=fixture.serve_forever, daemon=True).start()
     fixture_origin = "http://127.0.0.1:" + str(fixture.server_port)
     origin = f"http://127.0.0.1:{hub_port}"
-    probe_config = work / "fixtures.yaml"
-    probe_config.write_text(f"""
+    fixture_configs = []
+    for name, port_nr in (("a", ss_port_a), ("b", ss_port_b)):
+        probe_config = work / f"fixture-{name}.yaml"
+        probe_config.write_text(f"""
 log-level: silent
 listeners:
-  - name: a
+  - name: {name}
     type: shadowsocks
     listen: 127.0.0.1
-    port: {ss_port_a}
+    port: {port_nr}
     cipher: aes-128-gcm
-    password: fixture-only-a
-  - name: b
-    type: shadowsocks
-    listen: 127.0.0.1
-    port: {ss_port_b}
-    cipher: aes-128-gcm
-    password: fixture-only-b
+    password: fixture-only-{name}
 rules: ['MATCH,DIRECT']
 """)
+        fixture_configs.append(probe_config)
     data = work / "state"
     env = {**os.environ, "HUB_DATA": str(data), "HUB_PUBLIC": origin,
-           "HUB_LISTEN": f"127.0.0.1:{hub_port}", "HUB_WEB": str(ROOT / "apps/web/dist"),
+           "HUB_LISTEN": f"127.0.0.1:{hub_port}", "HUB_WEB": os.getenv("HUB_TEST_WEB", str(ROOT / "apps/web/dist")),
            "HUB_TEST_LOOPBACK": "1", "HUB_TEST_DISABLE_SCHEDULE": "1", "HUB_PROBE_URL": fixture_origin + "/trace",
            "HUB_MIHOMO": ENGINE}
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -139,11 +139,25 @@ rules: ['MATCH,DIRECT']
             raise
         return proc
 
-    engine = subprocess.Popen([ENGINE, "-d", work, "-f", probe_config], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    processes = [engine]
+    converter = os.getenv("HUB_OMNISUB", "http://127.0.0.1:42550")
+    for _ in range(50):
+        try:
+            with urllib.request.urlopen(converter + "/healthz", timeout=1) as up:
+                if up.status == 200:
+                    break
+        except OSError:
+            time.sleep(.2)
+    else:
+        raise RuntimeError("OmniSub health check failed")
+    processes = []
     try:
-        wait_tcp(engine, "127.0.0.1", ss_port_a)
-        wait_tcp(engine, "127.0.0.1", ss_port_b)
+        for file, port_nr in zip(fixture_configs, (ss_port_a, ss_port_b)):
+            home = work / file.stem
+            home.mkdir()
+            engine = subprocess.Popen([ENGINE, "-d", home, "-f", file],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            processes.append(engine)
+            wait_tcp(engine, "127.0.0.1", port_nr)
         token = subprocess.check_output([BINARY, "bootstrap"], env=env, text=True).strip()
         hub = run_hub(env)
         processes.append(hub)
@@ -165,6 +179,9 @@ rules: ['MATCH,DIRECT']
         counters["failed"] = True
         request(f"/api/sources/{b}/sync", "POST", expected=422)
         assert len(dashboard()["Nodes"]) == 2
+        if os.getenv("HUB_BROWSER")=="1":
+            subprocess.run(["node", str(ROOT / "tools/hub-browser.mjs")], check=True,
+                           env={**os.environ, "HUB_UI_ORIGIN": origin, "HUB_UI_PASSWORD": PASSWORD})
         nodes_channel = request("/api/channels", "POST", {"Preset": "openclash"})
         assert request("/api/channels", "POST", {"Preset": "openclash"})["URL"] == nodes_channel["URL"]
         nodes_body, headers = request(nodes_channel["URL"], raw=True, anon=True)
@@ -180,7 +197,30 @@ rules: ['MATCH,DIRECT']
                 assert b"allow-lan: false" in body and b"bind-address: 127.0.0.1" in body
                 p = work / "linux.yaml"
                 p.write_bytes(body)
-                subprocess.run([ENGINE, "-t", "-f", p], check=True, capture_output=True)
+                subprocess.run([ENGINE, "-t", "-d", work, "-f", p], check=True, capture_output=True)
+        chain = request("/api/channels", "POST", {"Preset": "linux", "Name": "chain acceptance", "Strategy": "select",
+                "Entry": next(n["ID"] for n in nodes if n["Source"]==a), "Exit": next(n["ID"] for n in nodes if n["Source"]==b)})
+        request("/api/rules", "PUT", {"Rules": [
+            {"Kind":"IP-CIDR","Value":"127.0.0.1/32","Policy":"CHAIN"},
+        ]})
+        config = request(chain["URL"], raw=True, anon=True)[0]
+        assert b"dialer-proxy:" in config
+        chain_port = port()
+        chain_config = work / "chain.yaml"
+        chain_config.write_bytes(config.replace(b"mixed-port: 7890", f"mixed-port: {chain_port}".encode()).replace(b"log-level: warning", b"log-level: debug"))
+        chain_log = work / "chain.log"
+        with chain_log.open("wb") as f:
+            chain_process = subprocess.Popen([ENGINE,"-d",work,"-f",chain_config], stdout=f, stderr=f)
+        processes.append(chain_process)
+        wait_tcp(chain_process,"127.0.0.1",chain_port)
+        try:
+            result = subprocess.check_output(["curl", "-fsS", "--max-time", "9", "--noproxy", "", "--socks5-hostname",
+                  f"127.0.0.1:{chain_port}",fixture_origin + "/trace"])
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(chain_log.read_text()) from e
+        assert result == b"loc=ZZ\n"
+        stop(chain_process)
+        processes.remove(chain_process)
         stash = request("/api/channels", "POST", {"Preset": "stash", "Name": "independent"})
         base = request(f"/api/channels/{stash['ID']}/versions")[0]["ID"]
         request("/api/rules", "PUT", {"Rules": [
@@ -204,6 +244,41 @@ rules: ['MATCH,DIRECT']
         agent_token = request("/api/agent-token", "POST")["Token"]
         agent = request("/agent/v1/status", anon=True, headers={"Authorization": "Bearer " + agent_token})
         assert "Channels" not in agent and "fixture-only" not in json.dumps(agent)
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).isoformat()
+        point = request("/api/probe-points", "POST", {"Name":"Second fixture", "Asset":nodes[0]["ID"]})
+        receipt = {"At":now,"Region":"US","Reachable":True}
+        request(point["URL"], "POST", receipt, anon=True, expected=404)
+        point_headers = {"Authorization":"Bearer "+point["Token"]}
+        request(point["URL"], "POST", receipt, anon=True, headers=point_headers)
+        request(point["URL"], "POST", receipt, anon=True, headers=point_headers, expected=400)
+        assert any(n["Points"] for n in dashboard()["Nodes"])
+        request("/api/probe-points/"+point["ID"], "DELETE")
+
+        vps = request("/api/sources", "POST", {"Name":"VPS fixture","Kind":"vps"}, expected=201)
+        push = "/push/"+vps["ID"]
+        payload = {"At":now,"Sequence":1,"Content":sub(ss_port_a,"fixture-only-a").decode()}
+        vps_headers = {"Authorization":"Bearer "+vps["PushToken"]}
+        request(push, "POST", payload, anon=True, expected=404)
+        request(push, "POST", payload, anon=True, headers=vps_headers)
+        request(push, "POST", payload, anon=True, headers=vps_headers, expected=400)
+        request("/api/sources/"+vps["ID"], "DELETE")
+
+        key = base64.b64encode(bytes(range(32))).decode()
+        wg = request("/api/sources", "POST", {"Name":"WG fixture","Kind":"wireguard","Input":f"""
+proxies:
+  - {{name: tunnel, type: wireguard, server: wg.example.com, port: 51820, ip: 10.10.0.2, private-key: "{key}", public-key: "{key}", allowed-ips: ["10.10.0.0/24"], mtu: 1420}}
+"""}, expected=201)
+        request("/api/sources/"+wg["ID"]+"/sync", "POST")
+        wireguard_asset = next(n for n in dashboard()["Nodes"] if n["Protocol"]=="wireguard")
+        assert wireguard_asset["Reason"]
+        path = "/api/nodes/"+wireguard_asset["ID"]+"/wireguard"
+        request(path, anon=True, expected=401)
+        wg_body, _ = request(path, raw=True)
+        assert b"AllowedIPs = 10.10.0.0/24" in wg_body
+        assert b"AllowedIPs = 0.0.0.0/0" not in wg_body
+        assert b"tunnel" not in request(nodes_channel["URL"], raw=True, anon=True)[0]
+        request("/api/sources/"+wg["ID"], "DELETE")
         snapshot = work / "backup.sqlite"
         subprocess.run([BINARY, "backup", snapshot], env=env, check=True)
         request(f"/api/channels/{stash['ID']}", "DELETE")
@@ -238,7 +313,7 @@ rules: ['MATCH,DIRECT']
         request(stash["URL"], raw=True, anon=True, expected=404)
         request(nodes_channel["URL"], raw=True, anon=True, expected=404)
         request("/agent/v1/status", anon=True, headers={"Authorization": "Bearer " + agent_token}, expected=404)
-        print("PASS: login, two sources / same names, actual Shadowsocks fetch, failed sync, all outputs, rules, rollback, revocation, restart, isolated restore")
+        print("PASS: login, two sources / same names, actual Shadowsocks fetch, failed sync, all outputs, two-hop Mihomo, rules, rollback, revocation, restart, isolated restore, authenticated VPS and observer reports, isolated WireGuard export")
     finally:
         for proc in reversed(processes):
             stop(proc)

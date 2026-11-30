@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -40,7 +41,7 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 	var nodes []Asset
 	var excluded map[string]int
 	if e == nil {
-		nodes, excluded, e = convert(ctx, h.converter, s, b, h.local)
+		nodes, excluded, e = convert(ctx, h.converter, s, b, h.store.key, h.local)
 	}
 	cause := e
 	e = h.store.change(func(st *State) error {
@@ -49,6 +50,15 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 			return bad("来源已改变或推送序号过期")
 		}
 		current.Checked = time.Now().UTC()
+		total := len(nodes)
+		for _, a := range st.Assets {
+			if a.Source != id {
+				total++
+			}
+		}
+		if cause == nil && total > 360 {
+			cause = errors.New("节点池达到 360 个上限")
+		}
 		current.Excluded = excluded
 		if cause == nil && current.Count >= 5 && len(nodes)*2 < current.Count {
 			cause = errors.New("节点减少超过一半，保留上次快照")
@@ -69,11 +79,23 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 			for _, a := range nodes {
 				if previous, ok := existing[a.ID]; ok && previous.Revision == a.Revision {
 					a.Evidence = previous.Evidence
+					delete(existing, a.ID)
 				}
 				st.Assets[a.ID] = a
 			}
+			for i := range st.Versions {
+				for id := range existing {
+					if _, ok := st.Versions[i].Assets[id]; ok {
+						revokeVersion(&st.Versions[i])
+						break
+					}
+				}
+			}
 			current.Status = "已同步"
 			current.RetryAt = time.Time{}
+			if current.FailureCount > 0 {
+				event(st, "来源同步恢复", id)
+			}
 			current.FailureCount = 0
 			current.Count = len(nodes)
 			if seq > 0 {
@@ -91,9 +113,9 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 	return cause
 }
 
-type observation struct{ Region string }
+type observation struct{ Region, Service, IP string }
 
-func (h *Hub) probe(ctx context.Context, a Asset, target string) (observation, error, bool) {
+func (h *Hub) probe(ctx context.Context, a Asset, target string, testService bool) (observation, error, bool) {
 	// Resolve once and pass the vetted IP to the probe engine. Explicit SNI retains the original DNS identity.
 	host := str(a.Mihomo, "server")
 	ips, e := lookup(ctx, host, h.local)
@@ -169,6 +191,12 @@ func (h *Hub) probe(ctx context.Context, a Asset, target string) (observation, e
 	}
 	proxy := &url.URL{Scheme: "http", Host: addr, User: url.UserPassword("probe", pwd)}
 	response, e := probeHTTP(ctx, target, proxy)
+	if e == nil && testService {
+		response.Service = "当前未知"
+		if serviceReach(ctx, proxy) {
+			response.Service = "HTTPS 首页可达"
+		}
+	}
 	return response, e, false
 }
 func probeHTTP(ctx context.Context, target string, proxy *url.URL) (observation, error) {
@@ -190,9 +218,14 @@ func probeHTTP(ctx context.Context, target string, proxy *url.URL) (observation,
 	if e != nil || len(b) > 8192 || r.StatusCode != 200 {
 		return observation{}, errors.New("测试端点无有效响应")
 	}
-	var region string
+	var region, ip string
 	for _, line := range strings.Split(string(b), "\n") {
 		k, v, _ := strings.Cut(line, "=")
+		if k == "ip" {
+			if x, e := netip.ParseAddr(v); e == nil && public(x) {
+				ip = x.Unmap().String()
+			}
+		}
 		if k == "loc" && len(v) == 2 && v[0] >= 'A' && v[0] <= 'Z' && v[1] >= 'A' && v[1] <= 'Z' {
 			region = v
 		}
@@ -200,8 +233,23 @@ func probeHTTP(ctx context.Context, target string, proxy *url.URL) (observation,
 	if region == "" {
 		return observation{}, errors.New("测试端点返回无法验证")
 	}
-	return observation{region}, nil
+	return observation{Region: region, IP: ip}, nil
 }
+func serviceReach(ctx context.Context, proxy *url.URL) bool {
+	tr := &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true, TLSHandshakeTimeout: 4 * time.Second}
+	cl := &http.Client{Transport: tr, Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, e := http.NewRequestWithContext(ctx, "GET", "https://www.wikipedia.org/", nil)
+	if e != nil {
+		return false
+	}
+	r, e := cl.Do(req)
+	if e != nil {
+		return false
+	}
+	defer r.Body.Close()
+	return r.StatusCode == 200 && strings.HasPrefix(r.Header.Get("Content-Type"), "text/html")
+}
+
 func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) error {
 	st, e := h.store.read()
 	if e != nil {
@@ -238,7 +286,7 @@ func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) err
 	degraded := false
 	for _, a := range as {
 		pctx, pc := context.WithTimeout(ctx, 11*time.Second)
-		obs, err, engineError := h.probe(pctx, a, h.probeURL)
+		obs, err, engineError := h.probe(pctx, a, h.probeURL, st.Settings.ServiceProbe)
 		pc()
 		e := a.Evidence
 		now := time.Now().UTC()
@@ -248,7 +296,17 @@ func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) err
 			e.Status = "基础可达"
 			e.Failures = 0
 			e.ExitRegion = obs.Region
+			e.ExitKey = h.store.exitKey(obs.IP)
 			e.Until = now.Add(36 * time.Hour)
+			if obs.Service != "" {
+				e.Service.Status = obs.Service
+				e.Service.ReachableAt = now
+				if obs.Service == "HTTPS 首页可达" {
+					e.Service.ReachableUntil = now.Add(36 * time.Hour)
+				} else {
+					e.Service.ReachableUntil = time.Time{}
+				}
+			}
 		case engineError || direct != nil:
 			degraded = true
 			e.Status = "探测器或共同目标异常；保留未过期证据"
@@ -267,7 +325,10 @@ func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) err
 	return h.store.change(func(st *State) error {
 		for _, a := range as {
 			if cur, ok := st.Assets[a.ID]; ok && cur.Revision == a.Revision {
-				cur.Evidence = results[a.ID]
+				updated := results[a.ID]
+				updated.Service.QualifiedAt = cur.Evidence.Service.QualifiedAt
+				updated.Service.QualifiedUntil = cur.Evidence.Service.QualifiedUntil
+				cur.Evidence = updated
 				st.Assets[a.ID] = cur
 			}
 		}

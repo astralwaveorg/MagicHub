@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -68,7 +69,7 @@ func displayName(a Asset, mode string) string {
 	return label + " · " + a.ID[:6]
 }
 func validateRule(r Rule) bool {
-	if !allowed(r.Policy, "PROXY DIRECT REJECT CHAIN") {
+	if !allowed(r.Policy, "PROXY DIRECT REJECT CHAIN VERIFIED") {
 		return false
 	}
 	switch r.Kind {
@@ -121,9 +122,12 @@ func rulePayload(body []byte) ([]string, error) {
 	}
 	return p.Payload, nil
 }
-func explain(st *State, c Channel, host string) map[string]any {
+func explain(st *State, c Channel, host string, protected ...string) map[string]any {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	policy, layer, matched := "PROXY", "默认", "MATCH"
+	if len(protected) > 0 && host != "" && host == protected[0] {
+		return map[string]any{"Policy": "DIRECT", "Layer": "管理入口", "Rule": "DOMAIN," + host + ",DIRECT", "Action": "DIRECT", "Candidates": 0}
+	}
 	for _, r := range st.Rules {
 		if match(r, host) {
 			policy, layer, matched = r.Policy, "私有", ruleLine(r)
@@ -142,17 +146,23 @@ func explain(st *State, c Channel, host string) map[string]any {
 			}
 		}
 	}
-	count := 0
+	count, verified := 0, 0
 	for _, a := range st.Assets {
 		if eligible(st, a, c, time.Now()) == "" {
 			count++
+			if verifiedService(st, a, time.Now()) {
+				verified++
+			}
 		}
 	}
 	action := policy
-	if (policy == "PROXY" && count == 0) || (policy == "CHAIN" && !chainEligible(st, c, time.Now())) {
+	if (policy == "PROXY" && count == 0) || (policy == "CHAIN" && !chainEligible(st, c, time.Now())) || (policy == "VERIFIED" && verified == 0) {
 		action = "REJECT"
 	}
 	return map[string]any{"Policy": policy, "Layer": layer, "Rule": matched, "Action": action, "Candidates": count}
+}
+func verifiedService(st *State, a Asset, now time.Time) bool {
+	return st.Settings.ServiceProbe && a.Evidence.Service.ReachableUntil.After(now) && a.Evidence.Service.QualifiedUntil.After(now)
 }
 func chainEligible(st *State, c Channel, now time.Time) bool {
 	if c.Entry == "" || c.Exit == "" || c.Entry == c.Exit || c.Preset == "stash" || c.Preset == "openclash" {
@@ -161,6 +171,17 @@ func chainEligible(st *State, c Channel, now time.Time) bool {
 	a, ok := st.Assets[c.Entry]
 	b, ok2 := st.Assets[c.Exit]
 	return ok && ok2 && allowed(a.Protocol, "ss trojan vmess vless") && allowed(b.Protocol, "ss trojan vmess vless") && eligible(st, a, c, now) == "" && eligible(st, b, c, now) == ""
+}
+func protectedHost(public string) string {
+	u, e := url.Parse(public)
+	if e != nil || u.Scheme != "https" || !hostname.MatchString(u.Hostname()) {
+		return ""
+	}
+	name := strings.ToLower(u.Hostname())
+	if _, e := netip.ParseAddr(name); e == nil {
+		return ""
+	}
+	return name
 }
 func build(st *State, c Channel, public string, token string, now time.Time) ([]byte, map[string][]byte, map[string]string, error) {
 	p, ok := preset(c.Preset)
@@ -174,6 +195,7 @@ func build(st *State, c Channel, public string, token string, now time.Time) ([]
 	sort.Strings(ids)
 	var proxies []Proxy
 	names := []string{}
+	verified := []string{}
 	assets := map[string]string{}
 	labels := map[string]string{}
 	for _, id := range ids {
@@ -196,6 +218,9 @@ func build(st *State, c Channel, public string, token string, now time.Time) ([]
 		labels[label] = a.ID
 		m["name"] = label
 		names = append(names, label)
+		if verifiedService(st, a, now) {
+			verified = append(verified, label)
+		}
 		proxies = append(proxies, m)
 		assets[id] = a.Revision
 	}
@@ -238,8 +263,14 @@ func build(st *State, c Channel, public string, token string, now time.Time) ([]
 			doc["proxies"] = proxies
 			chain = []string{"MAGICHUB-CHAIN-EXIT"}
 		}
-		doc["proxy-groups"] = []map[string]any{group, {"name": "CHAIN", "type": "select", "proxies": chain}}
+		if len(verified) == 0 {
+			verified = []string{"REJECT"}
+		}
+		doc["proxy-groups"] = []map[string]any{group, {"name": "CHAIN", "type": "select", "proxies": chain}, {"name": "VERIFIED", "type": "select", "proxies": verified}}
 		rules := []string{}
+		if host := protectedHost(public); host != "" {
+			rules = append(rules, "DOMAIN,"+host+",DIRECT")
+		}
 		for _, r := range st.Rules {
 			rules = append(rules, ruleLine(r))
 		}
@@ -298,7 +329,13 @@ func (h *Hub) publishAll(st *State) {
 		if blocked {
 			continue
 		}
-		v := Version{ID: random(12), Channel: id, Digest: dg, At: time.Now().UTC(), Body: b, Rules: r, Assets: a}
+		qualified := []string{}
+		for aID := range a {
+			if p, ok := preset(c.Preset); ok && p.Target != "nodes" && verifiedService(st, st.Assets[aID], time.Now()) {
+				qualified = append(qualified, aID)
+			}
+		}
+		v := Version{Verified: qualified, ID: random(12), Channel: id, Digest: dg, At: time.Now().UTC(), Body: b, Rules: r, Assets: a}
 		st.Versions = append(st.Versions, v)
 		c.Version = v.ID
 		st.Channels[id] = c
@@ -332,6 +369,11 @@ func version(st *State, id string) *Version {
 func versionSafe(st *State, c Channel, v *Version) bool {
 	if v == nil || v.Channel != c.ID || v.Revoked || c.Revoked {
 		return false
+	}
+	for _, id := range v.Verified {
+		if !verifiedService(st, st.Assets[id], time.Now()) {
+			return false
+		}
 	}
 	for id, rev := range v.Assets {
 		a, ok := st.Assets[id]

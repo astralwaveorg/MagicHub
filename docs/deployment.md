@@ -1,38 +1,29 @@
-# 本地 → 测试部署 → 发布与回退
+# 部署、备份与回退
 
-**本次 main 只提供静态设计预览。** 推送触发预览检查和 artifact 构建，不等于启动了正式业务服务；不会自动发布 GitHub Pages、访问 NAS 或改变家庭网络。以下步骤区分现在能执行的操作和后续正式应用部署。
+发布前，用同一提交通过 [隔离验收](development.md)。`/healthz` 返回构建注入的提交号，只表示应用与数据库可以读取。还要检查首次登录、来源同步、下载和撤销。核对远端 `main`、镜像的 `org.opencontainers.image.revision` 标签和公网 `/healthz`。
 
-## 1. 本地预览
-
-按[开发指南](development.md)启动回环服务。核对首页、手机宽度、主题切换和复制失败的人工退路。刷新后若仍看到旧样式，重启本地预览（它按启动快照提供资源）。
-
-## 2. 当前可执行的测试部署
-
-从目标提交的干净 checkout 或 CI 的 `magichub-preview-<commit>` artifact 交付。自己构建时：
+## 部署
 
 ```sh
-python3 tools/check.py
-python3 tools/preview.py build
-python3 -m http.server 4180 --bind 127.0.0.1 --directory dist/site
+export HUB_IMAGE=magichub:<完整提交 SHA>
+export HUB_PUBLIC=https://magichub.top
+export HUB_PORT=4180
+docker compose -p magichub -f ops/compose.yml up -d
+curl -fsS "http://127.0.0.1:$HUB_PORT/healthz"
 ```
 
-在同机打开 `http://127.0.0.1:4180/preview/`。输出目录只有入口、品牌与静态预览；不要用仓库根充当 webroot。有独立测试机时，将 `dist/site/` 的**内容**部署到测试站点的版本目录，沿用其静态 HTTPS 服务；也可在测试机上用上述回环命令，从本机执行 `ssh -N -L 4180:127.0.0.1:4180 <测试机别名>`（先停本机占用 4180 的服务）。不需要真实凭据、数据库和公网管理权限。
+生产使用独立 Compose 项目、SQLite 卷和 OmniSub 容器。Hub 只暴露宿主机回环，外部 HTTPS 由反向代理处理。加入 [位置配置](../ops/magichub.location.conf) 前保留 TLS、ACME 和原 upstream 的可回退副本，先执行 `nginx -t`。替换后仅重载代理；保留旧服务和数据用于恢复。不要记录带令牌的下载路径和请求头；错误日志和 WAF 也要排除这些路径。 `HUB_PUBLIC` 必须与浏览器地址完全一致。开启 TLS 和无共享缓存，再允许用户登录。生产不能启用 `HUB_TEST_LOOPBACK`。
 
-可选容器路线（本次未用容器验收）：
+首次登录：通过 SSH 终端在部署主机执行 `docker compose -p magichub -f ops/compose.yml exec hub /usr/local/bin/hub bootstrap`。在可信终端读取一次性设置码，在浏览器设置密码。码 15 分钟失效，仅可使用一次；不要复制到聊天、自动部署日志或代码仓库。
+
+## 备份与恢复
+
 ```sh
-docker build -f ops/preview.Dockerfile -t magichub-preview:test .
-docker run --rm -p 127.0.0.1:4180:8080 magichub-preview:test
+docker compose -p magichub -f ops/compose.yml exec hub /usr/local/bin/hub backup /backup/hub-01.sqlite
 ```
-该容器用于隔离测试；生产请使用正式静态服务器、固定基础镜像摘要。不要把测试用 Python 文件服务器用作公网管理服务。
 
-测试部署验收：查看 `/preview/`、`/brand/favicon.svg`、深色页面与一个证据详情；确认 `/.git/config`、`/docs/` 不存在；刷新浏览器保持同版本、同主题。可执行 `PREVIEW_URL=http://127.0.0.1:4180/preview/ node tools/browser-smoke.mjs`。记录提交、启动方式与结果。旧版目录保留到确认后，如发现问题把测试站点指回旧目录，或从上个提交重新构建本地静态包。
+SQLite 在线备份使用 `VACUUM INTO`，不能用裸拷正在运行的 SQLite 文件取代。备份数据库和 `/data/key` 配对保管在受限、加密的位置，勿上传 Git 或聊天。定期在独立卷演练：把配对 key 放进空数据目录，权限仅运行账号可读，从同一版本运行 `hub restore /backup/hub-01.sqlite`，再在独立入口确认登录、规则与设置可用。恢复会隔离旧来源、节点、发布和上游资源，轮换签名世代并使旧分发、VPS 和 Agent 凭据失效。审查后重新填写来源和规则资源、重新探测和签发。这样旧快照不会越过备份后发生的撤销。不要在原卷上执行 restore。
 
-## 3. 正式服务具备后的流程（P1+，尚未实现）
+配置回退：在「配置中心 → 版本」选仍可用版本，回退后会冻结自动发布；核对后点「恢复自动发布」。已撤销、过期或缺失连接凭据的版本不能下载。程序回退：使用上一个兼容镜像；确认迁移号匹配并保持同一份实时数据。若要撤掉首次域名切换，还原预先保存的 upstream 并验证代理配置、重载和再次访问。
 
-1. 从同一提交构建 Web 和 Hub，记录镜像摘要、OmniSub 版本、适配器/引擎版本及迁移号。不要在部署时从浮动分支生成规则。
-2. 在独立测试实例启动，使用专用数据库、密钥和 fixture。导入两份来源、跑一次真实受控探测、领取一份完整和一份纯节点地址，验证刷新失败与单设备撤销。模拟一次服务重启并恢复任务。仅跑受影响目标。
-3. 首次生产切换前，备份一致数据库、配对密钥与在用包；验证可读和可实际恢复。先发一个测试渠道。程序/数据发布、客户端配置发布、设备应用是三项独立操作，分别记录。
-4. 健康检查区分进程存活、能读在用包、任务滞后、业务候选为空。失败应定位到具体目标；不能以 HTTP 200 冒充整个业务可用。
-5. 程序翻车回到匹配的镜像+数据，不能盲目让旧程序读不可逆的新库。配置错误回退到仍被允许的配置包；撤销优先于回滚。网关验证本机定时回退，在 Hub 离线时也能恢复。断公网只能保住本地管理与缓存，不能恢复物理 WAN。
-
-移动端首次导入、Wi-Fi/蜂窝切换、Windows TUN 和 OpenClash 网关接管必须真机记录。未测平台保持“待验”，不因此阻碍其他已测目标出测试包。生产部署目标、域名、端口、账号和网络拓扑不在公开仓库中固定。
+排障：先看「来源与节点」里的拒绝原因，再到「分组与规则」解释首命中，最后按时间在「运行记录」找失败事件与发布版本。生产只读外网验证可通过 GitHub Actions 的 Hub 手动运行，传入运行提交的完整 SHA。它不接受私人订阅和下载凭据。

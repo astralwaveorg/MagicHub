@@ -28,7 +28,18 @@ type Evidence struct {
 	Failures   int
 	Status     string
 	ExitRegion string
-	Service    map[string]string
+	ExitKey    string
+	Service    ServiceEvidence
+}
+type ServiceEvidence struct {
+	ReachableAt, ReachableUntil, QualifiedAt, QualifiedUntil time.Time
+	Status                                                   string
+}
+type ProbePoint struct{ ID, Name, Asset, Hash string }
+type PointReceipt struct {
+	Point, Asset, Region string
+	At                   time.Time
+	Reachable            bool
 }
 type Asset struct {
 	ID, Source, Name, Protocol, Revision string
@@ -71,6 +82,7 @@ type Version struct {
 	Body                []byte
 	Rules               map[string][]byte
 	Assets              map[string]string
+	Verified            []string
 	Revoked             bool
 }
 type Event struct {
@@ -80,6 +92,7 @@ type Event struct {
 type Settings struct {
 	IntervalMinutes, Budget    int
 	GroupSource, GroupProtocol string
+	ServiceProbe               bool
 }
 type State struct {
 	Password       []byte
@@ -95,6 +108,8 @@ type State struct {
 	Events         []Event
 	Settings       Settings
 	AgentHash      string
+	Points         map[string]ProbePoint
+	Receipts       map[string]PointReceipt
 }
 type Store struct {
 	mu   sync.Mutex

@@ -9,9 +9,37 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func (h *Hub) operations(m *http.ServeMux) {
+	m.HandleFunc("POST /api/nodes/{id}/receipt", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Verified bool }
+		if !decode(w, r, &in) {
+			return
+		}
+		respond(w, h.store.change(func(st *State) error {
+			a, ok := st.Assets[r.PathValue("id")]
+			if !ok {
+				return bad("节点不存在")
+			}
+			now := time.Now().UTC()
+			if in.Verified {
+				if !st.Settings.ServiceProbe || !a.Evidence.Service.ReachableUntil.After(now) {
+					return bad("须先启用并获得有效服务可达证据")
+				}
+				a.Evidence.Service.QualifiedAt = now
+				a.Evidence.Service.QualifiedUntil = now.Add(36 * time.Hour)
+			} else {
+				a.Evidence.Service.QualifiedAt = time.Time{}
+				a.Evidence.Service.QualifiedUntil = time.Time{}
+			}
+			st.Assets[a.ID] = a
+			event(st, "更新设备服务回执", a.ID)
+			h.publishAll(st)
+			return nil
+		}))
+	})
 	m.HandleFunc("PUT /api/rules", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Rules []Rule }
 		if !decode(w, r, &in) {
@@ -50,7 +78,7 @@ func (h *Hub) operations(m *http.ServeMux) {
 			failure(w, 400, "纯节点地址的规则由 OpenClash 自有模板决定")
 			return
 		}
-		reply(w, 200, explain(st, c, host))
+		reply(w, 200, explain(st, c, host, protectedHost(h.public)))
 	})
 	m.HandleFunc("POST /api/rulesets", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Name, URL, SHA256, License, Policy string }
@@ -58,7 +86,7 @@ func (h *Hub) operations(m *http.ServeMux) {
 			return
 		}
 		in.SHA256 = strings.ToLower(in.SHA256)
-		if !safeText(in.Name, 100) || !safeText(in.License, 150) || len(in.SHA256) != 64 || !allowed(in.Policy, "PROXY DIRECT REJECT CHAIN") {
+		if !safeText(in.Name, 100) || !safeText(in.License, 150) || len(in.SHA256) != 64 || !allowed(in.Policy, "PROXY DIRECT REJECT CHAIN VERIFIED") {
 			failure(w, 400, "请填写名称、许可、策略及固定 SHA-256")
 			return
 		}
@@ -264,7 +292,13 @@ func (h *Hub) operations(m *http.ServeMux) {
 		respond(w, h.store.change(func(st *State) error { st.AgentHash = ""; event(st, "撤销 Agent 凭据", ""); return nil }))
 	})
 }
-func revokeVersion(v *Version) { v.Revoked = true; v.Body = nil; v.Rules = nil; v.Assets = nil }
+func revokeVersion(v *Version) {
+	v.Revoked = true
+	v.Body = nil
+	v.Rules = nil
+	v.Assets = nil
+	v.Verified = nil
+}
 func backup(s *Store, file string) error {
 	file, e := filepath.Abs(file)
 	if e != nil {
@@ -339,6 +373,8 @@ func restore(dir, file string) error {
 		// A snapshot may precede a revocation. New addresses and explicitly re-entered sources are required.
 		st.Epoch = random(24)
 		st.AgentHash = ""
+		st.Points = nil
+		st.Receipts = nil
 		st.Bootstrap = ""
 		st.Sources = map[string]Source{}
 		st.Assets = map[string]Asset{}

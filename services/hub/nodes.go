@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -319,6 +322,9 @@ func ssURI(line string) (Proxy, bool) {
 	return Proxy{"name": name, "type": "ss", "server": server, "port": port, "cipher": cipher, "password": password}, true
 }
 func uriNode(line string) (Proxy, bool) {
+	if strings.HasPrefix(line, "vmess://") {
+		return vmessURI(line)
+	}
 	if strings.HasPrefix(line, "ss://") {
 		return ssURI(line)
 	}
@@ -378,37 +384,177 @@ func uriNode(line string) (Proxy, bool) {
 			if len(v) != 1 {
 				return nil, false
 			}
-			s := v[0]
+			x := v[0]
 			switch k {
 			case "type":
-				m["network"] = s
+				m["network"] = x
 			case "sni":
-				m["servername"] = s
+				if x != "" {
+					m["servername"] = x
+				}
 			case "encryption":
-				if s != "none" {
+				if x != "none" {
 					return nil, false
 				}
 			case "security":
-				if s == "tls" {
+				if x == "tls" || x == "reality" {
 					m["tls"] = true
-				} else if s != "none" {
+				} else if x != "none" {
 					return nil, false
 				}
 			case "fp":
-				m["client-fingerprint"] = s
+				if x != "" {
+					m["client-fingerprint"] = x
+				}
 			case "flow":
-				if s != "" {
-					m["flow"] = s
+				if x != "" {
+					m["flow"] = x
+				}
+			case "alpn":
+				a := []any{}
+				for _, item := range strings.Split(x, ",") {
+					a = append(a, item)
+				}
+				m["alpn"] = a
+			case "headerType":
+				if x != "none" {
+					return nil, false
+				}
+			case "path", "host", "serviceName", "pbk", "sid":
+			case "spx":
+				if x != "/" && x != "" {
+					return nil, false
 				}
 			default:
 				return nil, false
 			}
 		}
+		if q.Get("security") == "reality" {
+			if q.Get("pbk") == "" || q.Get("sni") == "" {
+				return nil, false
+			}
+			params := map[string]any{"public-key": q.Get("pbk")}
+			if v := q.Get("sid"); v != "" {
+				params["short-id"] = v
+			}
+			m["reality-opts"] = params
+		} else if q.Has("pbk") || q.Has("sid") || q.Has("spx") {
+			return nil, false
+		}
+		if !addURITransport(m, q.Get("type"), q.Get("path"), q.Get("host"), q.Get("serviceName")) {
+			return nil, false
+		}
+
 	default:
 		return nil, false
 	}
 	return m, true
 }
+func addURITransport(m Proxy, transport, path, host, service string) bool {
+	switch transport {
+	case "", "tcp":
+		return path == "" && host == "" && service == ""
+	case "ws":
+		if service != "" {
+			return false
+		}
+		params := map[string]any{}
+		if path != "" {
+			params["path"] = path
+		}
+		if host != "" {
+			params["headers"] = map[string]any{"Host": host}
+		}
+		if len(params) > 0 {
+			m["ws-opts"] = params
+		}
+		return true
+	case "grpc":
+		if path != "" || host != "" || service == "" {
+			return false
+		}
+		m["grpc-opts"] = map[string]any{"grpc-service-name": service}
+		return true
+	}
+	return false
+}
+func vmessURI(line string) (Proxy, bool) {
+	data, e := decode64(strings.TrimPrefix(line, "vmess://"))
+	if e != nil {
+		return nil, false
+	}
+	var j map[string]json.RawMessage
+	if json.Unmarshal(data, &j) != nil {
+		return nil, false
+	}
+	fields := map[string]string{}
+	for k, v := range j {
+		if !allowed(k, "v ps add port id aid scy net type host path tls sni alpn fp") {
+			return nil, false
+		}
+		var x string
+		if json.Unmarshal(v, &x) != nil {
+			if k != "port" && k != "aid" && k != "v" {
+				return nil, false
+			}
+			x = string(v)
+		}
+		fields[k] = x
+	}
+	if x := fields["type"]; x != "" && x != "none" {
+		return nil, false
+	}
+	if x := fields["v"]; x != "" && x != "2" {
+		return nil, false
+	}
+	port, e := strconv.Atoi(fields["port"])
+	if e != nil {
+		return nil, false
+	}
+	if fields["ps"] == "" {
+		fields["ps"] = fields["add"]
+	}
+	m := Proxy{"type": "vmess", "name": fields["ps"], "server": fields["add"], "port": port, "uuid": fields["id"]}
+	if x := fields["aid"]; x != "" {
+		i, e := strconv.Atoi(x)
+		if e != nil || i < 0 || i > 65535 {
+			return nil, false
+		}
+		m["alterId"] = i
+	}
+	cipher := fields["scy"]
+	if cipher == "" {
+		cipher = "auto"
+	}
+	m["cipher"] = cipher
+	if x := fields["tls"]; x == "tls" {
+		m["tls"] = true
+	} else if x != "" && x != "none" {
+		return nil, false
+	}
+	if x := fields["sni"]; x != "" {
+		m["servername"] = x
+	}
+	if x := fields["fp"]; x != "" {
+		m["client-fingerprint"] = x
+	}
+	if x := fields["alpn"]; x != "" {
+		a := []any{}
+		for _, v := range strings.Split(x, ",") {
+			a = append(a, v)
+		}
+		m["alpn"] = a
+	}
+	transport := fields["net"]
+	if transport != "" {
+		m["network"] = transport
+	}
+	if !addURITransport(m, transport, fields["path"], fields["host"], "") {
+		return nil, false
+	}
+	return m, true
+}
+
 func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
 	rej := map[string]int{}
 	var doc struct {
@@ -516,7 +662,7 @@ func semantic(m Proxy, target string) []byte {
 func exact(input, output Proxy, target string) bool {
 	return output != nil && bytes.Equal(semantic(input, "clash"), semantic(output, target))
 }
-func convert(ctx context.Context, c Converter, source Source, b []byte, local bool) ([]Asset, map[string]int, error) {
+func convert(ctx context.Context, c Converter, source Source, b, key []byte, local bool) ([]Asset, map[string]int, error) {
 	ns, r, e := splitNodes(b)
 	if e != nil {
 		return nil, r, e
@@ -539,7 +685,9 @@ func convert(ctx context.Context, c Converter, source Source, b []byte, local bo
 			continue
 		}
 		rev := digest(semantic(m, "clash"))
-		id := digest([]byte(source.ID + ":" + rev))[:20]
+		mac := hmac.New(sha256.New, key)
+		_, _ = mac.Write([]byte("asset:" + source.ID + ":" + rev))
+		id := hex.EncodeToString(mac.Sum(nil)[:12])
 		if _, ok := originals[id]; ok {
 			r["来源内重复连接"]++
 			continue

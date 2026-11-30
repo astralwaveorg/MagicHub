@@ -8,12 +8,14 @@ import {
 type Preset = { ID: string; Name: string; Target: string; Help: string }
 type Channel = { ID: string; Preset: string; Name: string; URL?: string; Ready: boolean; Revoked: boolean; Hold: boolean; Count?: number; Version?: string }
 type Source = { ID: string; Name: string; Kind: string; Status: string; Count: number; Checked: string; RetryAt: string; Excluded?: Record<string, number> }
-type Node = { ID: string; Source: string; Name: string; Protocol: string; Reason: string; StashReason: string; ObservedBy: string; Evidence: { Status: string; Checked: string; Until: string; ExitRegion: string } }
+type ServiceEvidence = { Status: string; ReachableAt: string; ReachableUntil: string; QualifiedAt: string; QualifiedUntil: string }
+type Point = { ID: string; Name: string; Asset: string }
+type Node = { WireGuardReason: string; Points: { Point: string; Region: string; Reachable: boolean; At: string }[]; Reused?: { Source: string; At: string; Until: string }; ID: string; Source: string; Name: string; Protocol: string; Reason: string; StashReason: string; ObservedBy: string; Evidence: { Status: string; Checked: string; Until: string; ExitRegion: string; Service: ServiceEvidence } }
 type Rule = { Kind: string; Value: string; Policy: string }
 type Ruleset = { ID: string; Name: string; SHA256: string; License: string; Policy: string }
-type Settings = { IntervalMinutes: number; Budget: number; GroupSource: string; GroupProtocol: string }
+type Settings = { IntervalMinutes: number; Budget: number; GroupSource: string; GroupProtocol: string; ServiceProbe: boolean }
 type Version = { ID: string; At: string; Digest: string; Revoked: boolean; Safe: boolean; Active: boolean }
-type Info = { Sources: Source[] | null; Nodes: Node[] | null; Presets: Preset[]; Channels: Channel[] | null; Rules: Rule[] | null; RuleSets: Ruleset[]; Settings: Settings; Revision: string }
+type Info = { Sources: Source[] | null; Nodes: Node[] | null; Presets: Preset[]; Channels: Channel[] | null; Rules: Rule[] | null; Points: Point[]; RuleSets: Ruleset[]; Settings: Settings; Revision: string }
 type Feed = { Page: number; Total: number; Events: { At: string; Action: string; Detail: string }[] }
 type Inquiry = { Layer: string; Rule: string; Policy: string; Action: string; Candidates: number }
 const origin = window.location.origin
@@ -26,18 +28,39 @@ const channels = computed(() => data.value?.Channels || [])
 const sourceForm = ref({ Name:'', Kind:'subscription', Input:'' }), fileField = ref<HTMLInputElement>()
 const changeInput = ref(''), changeId = ref('')
 const pushSecret = ref(''), pushId = ref(''), agentSecret = ref('')
+const pointForm = ref({Name:'',Asset:''}), pointSecret = ref<{URL:string;Token:string}>()
+async function addPoint() {
+  await run(async()=>{
+    pointSecret.value=await api('/api/probe-points','POST',pointForm.value)
+    pointForm.value={Name:'',Asset:''}
+    await load()
+  }, '已签发补充观测凭据')
+}
+async function exportTunnel(id:string){
+  await run(async()=>{
+    const response=await fetch('/api/nodes/'+id+'/wireguard')
+    if(!response.ok){const err=await response.json();throw new Error(err.error || '无法下载隧道配置')}
+    const href=URL.createObjectURL(await response.blob())
+    const link=document.createElement('a');link.href=href;link.download='magichub-tunnel.conf';link.click()
+    setTimeout(()=>URL.revokeObjectURL(href),1000)
+  }, '已请求浏览器保存隧道配置，请查看下载记录')
+}
 const probeScope = ref(''), search = ref('')
-const settings = ref<Settings>({ IntervalMinutes:60, Budget:20, GroupSource:'', GroupProtocol:'' })
+const settings = ref<Settings>({ IntervalMinutes:60, Budget:20, GroupSource:'', GroupProtocol:'', ServiceProbe:false })
 const draft = ref({ Preset:'openclash', Name:'', Group:'', Strategy:'fallback', Display:'original', Entry:'', Exit:'' })
 const copy = ref(''), copyOpen = ref(false), copyField = ref<HTMLInputElement>()
 const versionOpen = ref(false), dangerOpen = ref(false)
 const dangerTitle = ref(''), dangerText = ref('')
 let dangerAction: () => Promise<void>
 const rules = ref<Rule[]>([]), ruleTypes = ['DOMAIN','DOMAIN-SUFFIX','IP-CIDR','IP-CIDR6']
-const policies = ['PROXY','REJECT','DIRECT','CHAIN']
+const policies = ['PROXY','REJECT','DIRECT','CHAIN','VERIFIED']
 const ruleset = ref({ Name:'', URL:'', SHA256:'', License:'', Policy:'PROXY' })
 const explainHost = ref(''), explainChannel = ref(''), hit = ref<Inquiry>()
 const feed = ref<Feed>()
+function validUntil(iso: string) { return new Date(iso).getTime() > Date.now() }
+async function receipt(id:string, verified:boolean) {
+  await api('/api/nodes/'+id+'/receipt','POST',{Verified:verified}); await load()
+}
 const kinds: Record<string, string> = { subscription:'机场订阅', manual:'手动节点或文件', vps:'自建 VPS 上报', wireguard:'WireGuard 专用接入' }
 const theme = ref(localStorage.getItem('mh-theme') || 'system')
 const visibleNodes = computed(() => {
@@ -67,7 +90,7 @@ async function run(action:()=>Promise<void>, success='') {
   busy.value=true;error.value='';message.value=''
   try {
     await action()
-    message.value=success
+    if (success) message.value=success
   } catch (e) {
     error.value=e instanceof Error ? e.message : '操作失败'
   } finally {busy.value=false}
@@ -90,7 +113,7 @@ async function enter() {
   initial.value=false
 }
 onMounted(()=>{ setTheme();void enter() })
-function forgetSecrets(){password.value='';token.value='';copy.value='';copyOpen.value=false;pushSecret.value='';agentSecret.value='';changeInput.value='';sourceForm.value.Input=''}
+function forgetSecrets(){password.value='';token.value='';copy.value='';copyOpen.value=false;pushSecret.value='';agentSecret.value='';pointSecret.value=undefined;changeInput.value='';sourceForm.value.Input=''}
 async function login(){
   await run(async()=>{
     await api('/api/login','POST',{Password:password.value,Token:token.value})
@@ -268,7 +291,7 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
           <form v-if="changeId" class="stack" @submit.prevent="updateSource"><label>替换内容 · {{ sourceName(changeId) }}<textarea v-model="changeInput" required rows="3" autocomplete="off"></textarea></label><div class="actions"><button class="primary" :disabled="busy">保存并同步</button><button type="button" @click="changeId='';changeInput=''">取消</button></div></form>
         </div>
         <div class="panel">
-          <div class="heading"><div><h2>节点证据</h2><p>基础可达、出口地区分别展示。服务可达和服务资格尚未测试。</p></div></div>
+          <div class="heading"><div><h2>节点证据</h2><p>基础可达与实测出口地区分别展示。可选服务探测与设备回执各有有效期。</p></div></div>
           <div class="fields"><label>搜索<input v-model="search" type="search" placeholder="名称、地区或协议"></label>
             <label>探测范围<select v-model="probeScope"><option value="">全部来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <button class="primary" :disabled="busy || !nodes.length" @click="probe()">测试 {{ data?.Settings.Budget || 20 }} 个以内</button>
@@ -278,7 +301,16 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
             <summary><strong>{{ n.Name }}</strong><span>{{ n.Protocol }} · {{ n.Reason || '基础组已入选' }}</span></summary>
             <p>{{ sourceName(n.Source) }} · {{ n.ID.slice(0,6) }} · {{ n.ObservedBy }}</p>
             <p>{{ n.Evidence.Status || '未测试' }} · 出口地区：{{ n.Evidence.ExitRegion || '未知' }} · 记录：{{ date(n.Evidence.Checked) }} · 有效至：{{ date(n.Evidence.Until) }}</p>
+            <div v-if="settings.ServiceProbe && n.Protocol!=='wireguard'" class="stack">
+              <p>Wikipedia 服务：{{ validUntil(n.Evidence.Service.ReachableUntil) ? '首页可达' : (n.Evidence.Service.Status ? '未知或已过期' : '未测试') }} · 设备回执：{{ validUntil(n.Evidence.Service.QualifiedUntil) ? '用户已确认，至 '+date(n.Evidence.Service.QualifiedUntil) : '未确认或已过期' }}</p>
+              <div class="actions"><button v-if="validUntil(n.Evidence.Service.ReachableUntil)" :disabled="busy" @click="ask('记录设备回执','仅在设备选用这一个节点、确实访问 Wikipedia 后记录；这不是 Hub 的自动测试。',()=>receipt(n.ID,true))">记录设备通过</button>
+              <button v-if="validUntil(n.Evidence.Service.QualifiedUntil)" :disabled="busy" @click="run(()=>receipt(n.ID,false),'设备回执已撤销')">撤回设备回执</button></div>
+            </div>
             <p v-if="n.StashReason">Stash：{{ n.StashReason }}</p>
+            <p v-if="n.Reused">同出口参考：Wikipedia 可达，原证据 {{ date(n.Reused.At) }}，至 {{ date(n.Reused.Until) }}。不计入本节点实测或资格。</p>
+            <p v-for="p in n.Points" :key="p.Point">{{ p.Point }} 补充回执：{{ p.Reachable ? '可达，地区 '+p.Region : '未测到可达' }} · {{ date(p.At) }}。不参与自动入组。</p>
+            <template v-if="n.Protocol==='wireguard'"><p>{{ n.WireGuardReason || '专用隧道文件只包含明确网段，不改默认路由。按设备确认后导入。' }}</p>
+              <button v-if="!n.WireGuardReason" :disabled="busy" @click="exportTunnel(n.ID)">下载专用隧道配置</button></template>
             <button v-if="n.Protocol!=='wireguard'" :disabled="busy" @click="probe(n.ID)">仅测试此节点</button>
           </details>
         </div>
@@ -292,10 +324,13 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
             <label>协议<select v-model="settings.GroupProtocol"><option value="">不限制</option><option v-for="p in ['ss','trojan','vless','vmess','hysteria2']" :key="p">{{ p }}</option></select></label>
             <label>自动探测间隔（分钟）<input v-model.number="settings.IntervalMinutes" type="number" min="5" max="1440" required></label>
             <label>每轮节点预算<input v-model.number="settings.Budget" type="number" min="1" max="30" required></label>
-          </div><button class="primary" :disabled="busy">保存计划</button>
+          </div>
+          <label class="checkbox"><input v-model="settings.ServiceProbe" type="checkbox">允许每个待测节点额外请求一次 Wikipedia 公共首页</label>
+          <p>VERIFIED 只选用首页可达且有有效设备回执的节点。其他网站和账号资格仍未验证。</p>
+          <button class="primary" :disabled="busy">保存计划</button>
         </form>
         <form class="panel stack" @submit.prevent="saveRules">
-          <h2>私有规则</h2><p>从上到下取首条命中。顺序为私有规则 → 已锁定上游 → 默认代理。家庭纯节点不接管路由规则。</p>
+          <h2>私有规则</h2><p>从上到下取首条命中。顺序为管理入口保护 → 私有规则 → 已锁定上游 → 默认代理。家庭纯节点不接管路由规则。</p>
           <div v-for="(r,i) in rules" :key="i" class="fields rule">
             <label>类型<select v-model="r.Kind"><option v-for="kind in ruleTypes" :key="kind">{{ kind }}</option></select></label>
             <label>值<input v-model.trim="r.Value" required placeholder="example.com 或网段"></label>
@@ -325,11 +360,23 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
 
       <TabsContent value="ops" class="section">
         <div class="heading"><div><p class="eyebrow">可追溯运行</p><h1>运行记录</h1></div><code>{{ data?.Revision?.slice(0,12) }}</code></div>
+        <div class="notice" v-if="sources.some(s=>!s.RetryAt.startsWith('0001'))"><strong>有来源同步失败，节点池保留最近快照。</strong> <button class="link" @click="changePage('sources')">查看来源</button></div>
         <div class="panel"><h2>最近操作和故障</h2>
           <div v-for="(e,i) in feed?.Events" :key="i" class="row"><div><strong>{{ e.Action }}</strong><p v-if="e.Detail">{{ e.Detail }}</p></div><time :datetime="e.At">{{ date(e.At) }}</time></div>
           <p v-if="!feed?.Events.length">没有运行记录。</p>
           <div class="actions"><button :disabled="busy || !feed || feed.Page<=1" @click="run(()=>loadEvents(feed!.Page-1))">上一页</button><button :disabled="busy || !feed || feed.Page*20>=feed.Total" @click="run(()=>loadEvents(feed!.Page+1))">下一页</button><button :disabled="busy" @click="run(()=>loadEvents())">刷新</button><button class="danger" :disabled="busy" @click="ask('清理运行记录','清理历史事件。配置、节点和发布版本不会删除。',async()=>{await api('/api/events','DELETE');await loadEvents()})">清理日志</button></div>
         </div>
+        <details class="panel"><summary>补充观测点</summary>
+          <p>在另一台可信设备上用指定节点访问探测端点。每个观测点只能提交关联节点的结果，不读取订阅，结果不改变入组。</p>
+          <form class="stack" @submit.prevent="addPoint"><div class="fields">
+            <label>名称<input v-model="pointForm.Name" required placeholder="例如：蜂窝网络"></label>
+            <label>关联节点<select v-model="pointForm.Asset" required><option value="">选择一个节点</option><option v-for="n in nodes.filter(n=>n.Protocol!=='wireguard')" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
+          </div><button class="primary" :disabled="busy">签发观测凭据</button></form>
+          <div v-if="pointSecret" class="notice stack"><label>回执入口<input readonly :value="pointSecret.URL"></label><label>一次显示的 Bearer 凭据<input readonly :value="pointSecret.Token"></label>
+            <p>在第二台设备选用该节点，再执行仓库内的 tools/point-report.py。凭据在终端隐藏输入。</p><button @click="pointSecret=undefined">已保存，隐藏</button>
+          </div>
+          <div v-for="p in data?.Points" :key="p.ID" class="row"><p>{{ p.Name }} · {{ p.Asset.slice(0,6) }}</p><button :disabled="busy" class="danger" @click="ask('撤销观测点','它将无法提交新回执，现有回执也将隐藏。',async()=>{await api('/api/probe-points/'+p.ID,'DELETE');await load()})">撤销观测点</button></div>
+        </details>
         <div class="panel stack"><h2>只读 Agent</h2><p>独立凭据只能读取脱敏来源和节点状态，不能下载配置或修改规则。</p>
           <div class="actions"><button :disabled="busy" @click="ask('轮换 Agent 凭据','旧凭据将立即失效；新凭据只显示一次。',async()=>{agentSecret=(await api<{Token:string}>('/api/agent-token','POST')).Token})">签发或轮换</button><button :disabled="busy" @click="ask('撤销 Agent 凭据','授权立即失效。',async()=>{await api('/api/agent-token','DELETE');agentSecret=''})">撤销</button></div>
           <label v-if="agentSecret">GET /agent/v1/status · Bearer 凭据<input readonly :value="agentSecret"></label><button v-if="agentSecret" @click="agentSecret=''">已保存，隐藏</button>

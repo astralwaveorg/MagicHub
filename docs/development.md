@@ -1,42 +1,28 @@
-# 本地开发与轻量测试
+# 开发与验收
 
-## 现在：启动静态样板
-
-依赖仅 Python 3.9+；完整自查另需 Node.js 20+。不需要 Go、数据库、转换器、npm 安装或 Docker。缺少运行时时使用系统包管理器安装，例如 macOS 用 `brew install python node`。Chrome/Chromium 仅用于可选的浏览器回归。
+从 [README](../README.md) 启动真实应用。改动订阅、认证、撤销和规则时运行以下检查：
 
 ```sh
-git clone git@github.com:astralwaveorg/MagicHub.git
-cd MagicHub
-python3 tools/preview.py serve
-```
-
-打开 `http://127.0.0.1:4173/preview/`。端口占用时用 `--port 4183`。该命令仅监听回环，启动时复制本次预览快照，不对外暴露仓库；修改预览或品牌资源后重启服务。Ctrl+C 停止。
-
-```sh
+(cd services/hub && go test ./... && go vet ./...)
+(cd apps/web && npm ci && npm run build)
 python3 tools/check.py
-python3 tools/preview.py build
-# 保持服务运行，在第二个终端按需检查实际浏览器
-node tools/browser-smoke.mjs
+HUB_BROWSER=1 python3 tools/hub-acceptance.py
 ```
 
-用 `PREVIEW_URL=http://127.0.0.1:4183/preview/` 指定其他本地端口，`CHROME_PATH` 指定浏览器可执行文件；`CAPTURE_DIR=artifacts/screens` 才生成截图（默认不改仓库）。浏览器使用一次性 profile，不使用用户账号。当前只有静态包，不存在可执行的后端 API。
+验收脚本使用 README 的 OmniSub 和刚构建的 `.local/hub`。它会为 Hub、来源和两个 Mihomo Shadowsocks 监听器创建独立回环端口、凭据和临时目录。可省略 `HUB_BROWSER=1` 跳过 Chrome；Chrome 也可通过 `CHROME_PATH` 指定。别将 `HUB_TEST_LOOPBACK` 用在生产。服务启动时会拒绝在公网监听的测试模式。
 
-## P1 开发顺序
+同一 Git SHA 构建和验收 Linux 容器：
 
-先用受控来源走通一个真实样例：同步→解析→显示资产→一次真实探测→默认组→生成订阅→本地客户端导入。再补第二转换目标和失败案例。技术方向见 [ADR](decisions/001-stack.md)。创建 npm/pnpm 与 Go 模块时记录最低版本、确切依赖、锁文件和可复现启动命令，在真正可运行之前不写虚构的 install/test 命令。
+```sh
+REV=$(git rev-parse HEAD)
+export HUB_IMAGE=magichub:$REV
+docker build -f ops/hub.Dockerfile --build-arg REVISION="$REV" -t "$HUB_IMAGE" .
+docker compose -p magichub-acceptance -f ops/acceptance.yml run --build --rm test
+docker compose -p magichub-acceptance -f ops/acceptance.yml down
+```
 
-服务端本地默认回环，开发数据与真实实例隔离；OmniSub 用合成 fixture 或单独测试实例，端到端轮次才启动真实转换器。探测样例使用自己控制的 HTTPS 目标与获准的测试节点。不要把生产数据库和机场 URL 借给 CI。默认业务时钟可替换，测试 36 小时到期不需要真实等待；另用一个部署运行周期验证任务能被真正调起。
+- `apps/web/` 为 Vue 3 和 Reka UI 工作台。只有通过登录后才拉取私有数据。
+- `services/hub/` 为 Go 服务：`nodes.go` 校验输入和 OmniSub 结果；`work.go` 同步和探测；`delivery.go` 编译配置、解释规则与核验版本；`operations.go` 负责运维；`store.go` 维护 SQLite 模式版本和加密持久化。当前迁移号为 1。
+- `ops/` 包含正式和测试容器配置。验收用镜像在同一候选之上加 Python 测试工具，生产镜像不包含这些工具。
 
-## 只测会改变结论的地方
-
-| 改动 | 建议验证 |
-| --- | --- |
-| 文案、文档、标记与图片 | 本地链接、渲染或资产尺寸；不跑设备矩阵。 |
-| 搜索、布局、弹层或复制 | 受影响页面桌面+手机，真实浏览器跑一次交互烟测；读屏/真机在更改相关能力时再验。 |
-| 解析、规则、证据或撤销 | 单一成功例和最容易误判的反例；例如凭据变更后旧证据不得入组，过期标签不能影响其他业务。 |
-| 导入链接、适配器或系统接管 | 校验该客户端的固定版本、真实下载及导入；仅涉及 Linux 本地端口的改动不要求再装全部移动端。 |
-| 家庭网关切换或回退 | 测试环境保有独立管理与恢复通道，验证特定网络；普通开发不动生产路由。 |
-
-当前 CI 在 push/PR 验证静态文件并产出带提交号的 artifact，任务超时 5 分钟，无外部业务探测，不启用生产。浏览器检查可在本地按需运行。不可缺少的安全语义用小反例守住；不要把所有可选平台、穷举协议和长时间测速设成每次提交门禁。
-
-交付记录应写提交、场景、运行方式、实际结果与明确未验证项。首次实测及复跑入口见[验证记录](verification.md)。
+生产依赖 OmniSub 自有实例的 `/sub` 并使用固定镜像摘要；Hub 只交给它已校验的节点内容，在独立无公网的容器网络中完成转换。继续扩展协议时，先更新输入字段白名单，再用真实转换输出核验连接字段。需要平台特化的字段须给出适配与反例，不能在比较前删掉无法理解的字段。默认不接纳关闭 TLS 验证的节点。设计取舍见 [ADR 002](decisions/002-first-service.md)。

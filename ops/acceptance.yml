@@ -1,0 +1,21 @@
+services:
+  test:
+    build:
+      context: ..
+      dockerfile: ops/acceptance.Dockerfile
+      args:
+        HUB_IMAGE: ${HUB_IMAGE:?Set the already-built candidate image}
+    networks: [isolated]
+    depends_on: [omnisub]
+
+  omnisub:
+    image: ghcr.io/astralwaveorg/omnisub:v1.12.1@sha256:42edf5d85c3bf25e6812cdbfe836a742810e5277db5ad9d09c3dde4ca5a71c71
+    environment:
+      SUBCONVERTER_LOG_LEVEL: error
+    logging:
+      driver: none
+    networks: [isolated]
+
+networks:
+  isolated:
+    internal: true

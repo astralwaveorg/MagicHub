@@ -43,3 +43,5 @@ summary{font-weight:650}details[open]>summary{margin-bottom:10px}.asset{padding:
 .skip:focus{width:auto;height:auto;clip-path:none;top:5px;left:5px;background:var(--surface);padding:10px;z-index:8}
 @media(max-width:760px){.presets{grid-template-columns:minmax(0,1fr)}.topbar,main,footer{padding-inline:14px}.panel{padding:14px}.nav button{padding-inline:8px;font-size:.9rem}.asset summary span{display:block;margin-left:0}.section{margin-top:14px}}
 @media(max-width:360px){.brand img{width:125px}.top-actions select,.top-actions button{padding-inline:6px}}
+
+[hidden]{display:none!important}.checkbox{display:flex;gap:8px;align-items:center}.checkbox input{width:auto;min-height:auto}

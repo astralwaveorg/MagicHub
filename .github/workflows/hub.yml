@@ -1,0 +1,46 @@
+name: Hub
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "Full SHA expected at the public production entrance (optional)"
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    if: github.event_name != 'workflow_dispatch' || inputs.revision == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/hub/go.mod
+          cache-dependency-path: services/hub/go.sum
+      - run: go test ./... && go vet ./...
+        working-directory: services/hub
+      - name: Build candidate
+        run: docker build -f ops/hub.Dockerfile --build-arg REVISION="$GITHUB_SHA" -t magichub:ci .
+      - name: Run isolated business acceptance
+        env:
+          HUB_IMAGE: magichub:ci
+        run: |
+          trap 'docker compose -p magichub-ci -f ops/acceptance.yml down' EXIT
+          docker compose -p magichub-ci -f ops/acceptance.yml run --build --rm test
+  public-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.revision != ''
+    runs-on: ubuntu-latest
+    env:
+      EXPECTED: ${{ inputs.revision }}
+    steps:
+      - name: Verify public HTTPS, revision and private access
+        run: |
+          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+          curl -fsS --max-time 15 https://magichub.top/healthz | jq -e --arg revision "$EXPECTED" '.revision == $revision'
+          curl -fsS --max-time 15 https://magichub.top/ | grep -q 'MagicHub'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 https://magichub.top/api/dashboard)" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 https://magichub.top/d/invalid/invalid/config.yaml)" = 404

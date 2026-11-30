@@ -177,8 +177,23 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, agent bool) {
 	}
 	var nodes []map[string]any
 	for _, a := range st.Assets {
+		points := []PointReceipt{}
+		for _, p := range st.Receipts {
+			if p.Asset == a.ID && time.Since(p.At) < 36*time.Hour {
+				points = append(points, p)
+			}
+		}
+		reused := reusedEvidence(st, a)
+		ev := a.Evidence
+		ev.ExitKey = ""
+		wgReason := ""
+		if a.Protocol == "wireguard" {
+			if _, e := exportWireGuard(a.Mihomo); e != nil {
+				wgReason = e.Error()
+			}
+		}
 		baseReason := eligible(st, a, Channel{}, time.Now())
-		nodes = append(nodes, map[string]any{"ID": a.ID, "Name": a.Name, "Source": a.Source, "Protocol": a.Protocol, "Evidence": a.Evidence, "Reason": baseReason, "StashReason": a.StashReason, "ObservedBy": "本节点经 Mihomo 请求固定探测端点；未测试实际服务资格"})
+		nodes = append(nodes, map[string]any{"ID": a.ID, "Name": a.Name, "Source": a.Source, "Protocol": a.Protocol, "Evidence": ev, "Points": points, "Reused": reused, "WireGuardReason": wgReason, "Reason": baseReason, "StashReason": a.StashReason, "ObservedBy": "本节点经 Mihomo 请求固定端点；服务实际通过须另有设备回执"})
 	}
 	data := map[string]any{"Sources": sources, "Nodes": nodes, "Revision": buildRevision}
 	if !agent {
@@ -202,6 +217,11 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, agent bool) {
 			sets[i].Payload = nil
 		}
 		data["Presets"] = presets
+		points := []map[string]string{}
+		for _, p := range st.Points {
+			points = append(points, map[string]string{"ID": p.ID, "Name": p.Name, "Asset": p.Asset})
+		}
+		data["Points"] = points
 		data["Channels"] = channels
 		data["Rules"] = st.Rules
 		data["RuleSets"] = sets
@@ -533,6 +553,8 @@ func (h *Hub) routes() http.Handler {
 		}
 		h.dashboard(w, r, true)
 	})
+	m.HandleFunc("GET /api/nodes/{id}/wireguard", h.wireGuard)
+	h.pointRoutes(m)
 	m.HandleFunc("GET /api/dashboard", func(w http.ResponseWriter, r *http.Request) { h.dashboard(w, r, false) })
 	m.HandleFunc("POST /api/sources", h.sourceAdd)
 	m.HandleFunc("PATCH /api/sources/{id}", h.sourceUpdate)
