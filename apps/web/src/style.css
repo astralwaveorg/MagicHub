@@ -18,8 +18,8 @@ button.link{text-decoration:underline;padding-inline:4px}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 select{appearance:none;background:var(--surface) var(--select-chevron) no-repeat right 12px center / 14px;padding-inline-end:34px}
 select:focus{outline:none}
-select:focus-visible{outline:2px solid var(--muted);outline-offset:-2px}
-@media(forced-colors:active){select{appearance:auto;background-image:none;padding-inline-end:12px}select:focus-visible{outline-color:Highlight}}
+:root:not([data-pointer-navigation]) select:focus-visible{outline:2px solid var(--select-focus,var(--muted));outline-offset:-2px}
+@media(forced-colors:active){select{appearance:auto;background-image:none;padding-inline-end:12px;--select-focus:Highlight}}
 label{display:grid;gap:4px;min-width:0;font-weight:550;font-size:.91rem}input,select,textarea{min-width:0}input,textarea{width:100%}textarea{resize:vertical}
 .topbar{max-width:1240px;margin:auto;min-height:74px;display:flex;justify-content:space-between;align-items:center;gap:14px;padding:8px 24px;border-bottom:1px solid var(--line)}
 .brand img{width:165px}.brand img.dark{display:none}:root[data-theme=dark] .brand img.dark{display:block}:root[data-theme=dark] .brand img.light{display:none}
