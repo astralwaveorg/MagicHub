@@ -31,6 +31,22 @@ jobs:
         run: |
           trap 'docker compose -p magichub-ci -f ops/acceptance.yml down' EXIT
           docker compose -p magichub-ci -f ops/acceptance.yml run --build --rm test
+      - name: Package verified Linux x86_64 image
+        if: github.event_name == 'push' && github.ref_name == 'main'
+        run: |
+          docker image inspect magichub:ci --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' | grep -Fx "$GITHUB_SHA"
+          docker tag magichub:ci "magichub:$GITHUB_SHA"
+          docker save "magichub:$GITHUB_SHA" | gzip -1 > "magichub-$GITHUB_SHA-amd64.tar.gz"
+          sha256sum "magichub-$GITHUB_SHA-amd64.tar.gz" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref_name == 'main'
+        with:
+          name: magichub-linux-amd64-${{ github.sha }}
+          path: |
+            magichub-*-amd64.tar.gz
+            SHA256SUMS
+          compression-level: 0
+          retention-days: 7
   public-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.revision != ''
     runs-on: ubuntu-latest

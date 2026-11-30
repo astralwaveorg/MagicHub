@@ -1,6 +1,6 @@
 # 部署、备份与回退
 
-发布前，用同一提交通过 [隔离验收](development.md)。`/healthz` 返回构建注入的提交号，只表示应用与数据库可以读取。还要检查首次登录、来源同步、下载和撤销。核对远端 `main`、镜像的 `org.opencontainers.image.revision` 标签和公网 `/healthz`。
+发布前，用同一提交通过 [隔离验收](development.md)。远端 `main` 的 Hub CI 通过后会提供验证过的 Linux x86_64 镜像；核对 `SHA256SUMS` 后以 `docker load` 加载，避免在 NAS 重复下载构建依赖。`/healthz` 返回构建注入的提交号，只表示应用与数据库可以读取。还要检查首次登录、来源同步、下载和撤销。核对远端 `main`、镜像的 `org.opencontainers.image.revision` 标签和公网 `/healthz`。
 
 ## 部署
 
