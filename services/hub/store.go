@@ -60,6 +60,7 @@ type Source struct {
 	RetryAt      time.Time
 	Count        int
 	Excluded     map[string]int
+	Issues       importIssues `json:",omitempty"`
 	PushHash     string
 	Sequence     uint64
 }

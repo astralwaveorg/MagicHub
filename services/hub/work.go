@@ -39,7 +39,7 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 		}
 	}
 	var nodes []Asset
-	var excluded map[string]int
+	var excluded importIssues
 	if e == nil {
 		nodes, excluded, e = convert(ctx, h.converter, s, b, h.store.key, h.local)
 	}
@@ -59,7 +59,8 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 		if cause == nil && total > 360 {
 			cause = errors.New("节点池达到 360 个上限")
 		}
-		current.Excluded = excluded
+		current.Excluded = excluded.counts()
+		current.Issues = excluded
 		if cause == nil && current.Count >= 5 && len(nodes)*2 < current.Count {
 			cause = errors.New("节点减少超过一半，保留上次快照")
 		}
@@ -372,7 +373,8 @@ func sourceDue(s Source, now time.Time, interval time.Duration) bool {
 	if !s.RetryAt.IsZero() {
 		return !now.Before(s.RetryAt)
 	}
-	return s.Checked.IsZero() || !now.Before(s.Checked.Add(interval))
+	// Count-only snapshots predate per-entry details. Refresh once without overriding backoff.
+	return (len(s.Excluded) > 0 && s.Issues == nil) || s.Checked.IsZero() || !now.Before(s.Checked.Add(interval))
 }
 
 func (h *Hub) schedule(ctx context.Context) {

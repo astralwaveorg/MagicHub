@@ -167,7 +167,11 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, agent bool) {
 	}
 	var sources []map[string]any
 	for _, s := range st.Sources {
-		sources = append(sources, map[string]any{"ID": s.ID, "Name": s.Name, "Kind": s.Kind, "Status": s.Status, "Checked": s.Checked, "RetryAt": s.RetryAt, "Count": s.Count, "Excluded": s.Excluded})
+		row := map[string]any{"ID": s.ID, "Name": s.Name, "Kind": s.Kind, "Status": s.Status, "Checked": s.Checked, "RetryAt": s.RetryAt, "Count": s.Count, "Excluded": s.Excluded}
+		if !agent {
+			row["Issues"] = s.Issues
+		}
+		sources = append(sources, row)
 	}
 	var nodes []map[string]any
 	for _, a := range st.Assets {
@@ -307,6 +311,7 @@ func (h *Hub) sourceUpdate(w http.ResponseWriter, r *http.Request) {
 		s.Input = in.Input
 		s.Revision = random(12)
 		s.Status = "待重新同步"
+		s.Excluded, s.Issues = nil, nil
 		s.RetryAt = time.Time{}
 		st.Sources[id] = s
 		event(st, "修改来源", id)

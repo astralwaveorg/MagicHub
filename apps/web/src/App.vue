@@ -5,13 +5,14 @@ import {
   TabsRoot, TabsList, TabsTrigger, TabsContent,
 } from 'reka-ui'
 import HubIcon from './HubIcon.vue'
+import SourceIssueDialog from './SourceIssueDialog.vue'
 import EditSheet from './EditSheet.vue'
 import TaskSwitch from './TaskSwitch.vue'
 import { passwordHint, plain, policies, ruleLayers, ruleTypes, validNewPassword } from './copy'
 
 type Preset = { ID: string; Name: string; Target: string; Help: string }
 type Channel = { ID: string; Preset: string; Name: string; URL?: string; Ready: boolean; Revoked: boolean; Hold: boolean; Count?: number; Version?: string; Receipt?: string }
-type Source = { ID: string; Name: string; Kind: string; Status: string; Count: number; Checked: string; RetryAt: string; Excluded?: Record<string, number> }
+type Source = { ID: string; Name: string; Kind: string; Status: string; Count: number; Checked: string; RetryAt: string; Excluded?: Record<string, number>; Issues?: Record<string,{Position:number; Name?:string; Protocol?:string; SameAs?:number}[]> }
 type ServiceEvidence = { Status: string; ReachableAt: string; ReachableUntil: string; QualifiedAt: string; QualifiedUntil: string }
 type Point = { ID: string; Name: string; Asset: string }
 type Node = { WireGuardReason: string; Points: { Point: string; Region: string; Reachable: boolean; At: string }[]; Reused?: { Source: string; At: string; Until: string }; ID: string; Source: string; Name: string; Protocol: string; Reason: string; StashReason: string; ObservedBy: string; Evidence: { Status: string; Checked: string; Until: string; ExitRegion: string; ExitFamily:string; LastFailure:string; Service: ServiceEvidence } }
@@ -383,8 +384,8 @@ function changePage(tab:string|number){
         <div v-if="sourceView==='list'" class="panel">
           <h2>我的来源 <small>{{ sources.length }}</small></h2><p v-if="!sources.length">暂无来源。</p>
           <div v-for="s in sources" :key="s.ID" class="row">
-            <div><strong>{{ s.Name }}</strong><p>{{ kinds[s.Kind] }} · {{ s.Count }} 个节点</p><p>{{ s.RetryAt.startsWith('0001') ? plain(s.Status) : `同步失败：${plain(s.Status)}` }}</p><p v-if="!s.Checked.startsWith('0001')">上次同步尝试：{{ date(s.Checked) }}<template v-if="!s.RetryAt.startsWith('0001') && s.Kind==='subscription'"> · 此时间后可自动重试：{{ date(s.RetryAt) }}</template></p>
-              <ul v-if="s.Excluded"><li v-for="(n,reason) in s.Excluded" :key="reason">未导入 {{ n }} 个：{{ plain(reason) }}</li></ul>
+            <div><strong>{{ s.Name }}</strong><p>{{ kinds[s.Kind] }} · {{ s.Count }} 个节点</p><p v-if="s.RetryAt.startsWith('0001')">{{ plain(s.Status) }}</p><SourceIssueDialog v-else failure :source="s.Name" :kind="s.Kind" :reason="s.Status" :count="s.Count" :checked="date(s.Checked)" :retry="date(s.RetryAt)"/><p v-if="!s.Checked.startsWith('0001')">上次同步尝试：{{ date(s.Checked) }}<template v-if="!s.RetryAt.startsWith('0001') && s.Kind==='subscription'"> · 此时间后可自动重试：{{ date(s.RetryAt) }}</template></p>
+              <div v-if="s.Excluded" class="issue-links"><SourceIssueDialog v-for="(n,reason) in s.Excluded" :key="reason" :source="s.Name" :kind="s.Kind" :reason="reason" :count="n" :items="s.Issues?.[reason]" :checked="date(s.Checked)"/></div>
             </div>
             <div class="actions"><button v-if="s.Kind!=='vps'" :disabled="busy" @click="sync(s.ID)">立即同步</button><button v-if="s.Kind!=='vps'" :disabled="busy" @click="editSource(s.ID,$event)">{{ s.Kind==='subscription' ? '更换订阅地址' : '更换节点内容' }}</button>
               <button class="danger" :disabled="busy" @click="ask('移除来源',`移除「${s.Name}」后，MagicHub 不再提供该来源的节点。请在设备上手动删除已下载的内容。`,async()=>{await api('/api/sources/'+s.ID,'DELETE');if(probeScope===s.ID)probeScope='';await load();if(settings.GroupSource===s.ID)settings.GroupSource=data!.Settings.GroupSource},'来源已移除。')">移除来源</button>

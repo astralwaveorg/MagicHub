@@ -67,6 +67,8 @@ def acceptance(work):
             status = 200
             if self.path == "/a":
                 body = sub(ss_port_a, "fixture-only-wrong" if counters["replace"] else "fixture-only-a")
+                body = b"\n".join([b"# source entries", body, body.replace(b"Same-name", b"Duplicate"), *[
+                    f"vless://fixture-private@node.example:443?insecure=1#Test-{i}".encode() for i in range(1,10)]])
             elif self.path == "/b":
                 if counters["failed"]:
                     status, body = 502, b"upstream failed"
@@ -171,6 +173,11 @@ rules: ['MATCH,DIRECT']
                                                "Input": fixture_origin + "/" + suffix}, expected=201)["ID"] for suffix in ("a", "b")]
         for source in (a,b):
             request(f"/api/sources/{source}/sync", "POST")
+        synced = next(s for s in dashboard()["Sources"] if s["ID"] == a)
+        assert synced["Issues"]["来源内重复连接"] == [{"Position":2, "Name":"Duplicate", "Protocol":"ss", "SameAs":1}]
+        assert {k:len(v) for k,v in synced["Issues"].items()} == synced["Excluded"]
+        assert synced["Issues"]["节点要求跳过 TLS 证书校验"][-1]["Position"] == 11
+        assert "fixture-private" not in json.dumps(synced)
         nodes = dashboard()["Nodes"]
         assert len(nodes) == 2 and nodes[0]["ID"] != nodes[1]["ID"] and nodes[0]["Name"] == nodes[1]["Name"]
         assert all(n["Reason"] for n in nodes)
@@ -262,6 +269,7 @@ rules: ['MATCH,DIRECT']
         assert any(a["Kind"] == "sync" and a["Active"] for a in alerts)
         assert all(set(a) == {"Kind","Active","Count","Since","Changed"} for a in alerts)
         agent = request("/agent/v1/status", anon=True, headers={"Authorization": "Bearer " + agent_token})
+        assert all("Issues" not in s for s in agent["Sources"])
         assert "Channels" not in agent and "fixture-only" not in json.dumps(agent)
         from datetime import datetime, timezone
         now = datetime.now(timezone.utc).isoformat()

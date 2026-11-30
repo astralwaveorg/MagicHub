@@ -602,8 +602,13 @@ func vmessURI(line string) (Proxy, bool) {
 	return m, true
 }
 
-func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
-	rej := map[string]int{}
+type sourceEntry struct {
+	node Proxy
+	item ImportIssue
+}
+
+func splitNodes(b []byte) ([]sourceEntry, importIssues, error) {
+	rej := importIssues{}
 	var doc struct {
 		Proxies []Proxy `yaml:"proxies"`
 	}
@@ -611,7 +616,11 @@ func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
 		if len(doc.Proxies) > maxNodes {
 			return nil, nil, errors.New("来源超过 120 节点，需拆分")
 		}
-		return doc.Proxies, rej, nil
+		entries := make([]sourceEntry, 0, len(doc.Proxies))
+		for i, m := range doc.Proxies {
+			entries = append(entries, sourceEntry{m, proxyIssue(i+1, m)})
+		}
+		return entries, rej, nil
 	}
 	s := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "\ufeff"))
 	lower := strings.ToLower(s[:min(len(s), 128)])
@@ -621,7 +630,8 @@ func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
 	if b, e := decode64(s); e == nil {
 		s = strings.TrimSpace(string(b))
 	}
-	var nodes []Proxy
+	var nodes []sourceEntry
+	pos := 0
 	lines := strings.Split(s, "\n")
 	if len(lines) > maxNodes+16 {
 		return nil, nil, errors.New("来源超过输入上限")
@@ -631,10 +641,11 @@ func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		pos++
 		if m, ok := uriNode(line); ok {
-			nodes = append(nodes, m)
+			nodes = append(nodes, sourceEntry{m, proxyIssue(pos, m)})
 		} else {
-			rej[rejectedURI(line)]++
+			rej.add(rejectedURI(line), uriIssue(pos, line))
 		}
 	}
 	if len(nodes) == 0 {
@@ -733,7 +744,7 @@ func exact(input, output Proxy, target string) bool {
 	}
 	return output != nil && bytes.Equal(semantic(input, "clash"), semantic(output, target))
 }
-func convert(ctx context.Context, c Converter, source Source, b, key []byte, local bool) ([]Asset, map[string]int, error) {
+func convert(ctx context.Context, c Converter, source Source, b, key []byte, local bool) ([]Asset, importIssues, error) {
 	ns, r, e := splitNodes(b)
 	if e != nil {
 		return nil, r, e
@@ -741,18 +752,20 @@ func convert(ctx context.Context, c Converter, source Source, b, key []byte, loc
 	var as []Asset
 	var batch []Proxy
 	originals := map[string]Asset{}
-	for _, m := range ns {
+	meta := map[string]ImportIssue{}
+	for _, entry := range ns {
+		m, item := entry.node, entry.item
 		if reason := nodeReason(m, local); reason != "" {
-			r[reason]++
+			r.add(reason, item)
 			continue
 		}
 		typ := str(m, "type")
 		if typ == "wireguard" && source.Kind != "wireguard" {
-			r["WireGuard 必须作为专用来源添加"]++
+			r.add("WireGuard 必须作为专用来源添加", item)
 			continue
 		}
 		if source.Kind == "wireguard" && typ != "wireguard" {
-			r["专用来源只接纳 WireGuard"]++
+			r.add("专用来源只接纳 WireGuard", item)
 			continue
 		}
 		rev := digest(semantic(m, "clash"))
@@ -760,9 +773,11 @@ func convert(ctx context.Context, c Converter, source Source, b, key []byte, loc
 		_, _ = mac.Write([]byte("asset:" + source.ID + ":" + rev))
 		id := hex.EncodeToString(mac.Sum(nil)[:12])
 		if _, ok := originals[id]; ok {
-			r["来源内重复连接"]++
+			item.SameAs = meta[id].Position
+			r.add("来源内重复连接", item)
 			continue
 		}
+		meta[id] = item
 		originals[id] = Asset{ID: id, Source: source.ID, Name: str(m, "name"), Protocol: typ, Revision: rev}
 		m["name"] = id
 		batch = append(batch, m)
@@ -791,7 +806,7 @@ func convert(ctx context.Context, c Converter, source Source, b, key []byte, loc
 			id := str(m, "name")
 			a := originals[id]
 			if !exact(m, mh[id], "clash") {
-				r["Mihomo 无法确认完整保留连接参数"]++
+				r.add("Mihomo 无法确认完整保留连接参数", meta[id])
 				continue
 			}
 			a.Mihomo = mh[id]
