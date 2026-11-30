@@ -18,7 +18,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BINARY = pathlib.Path(os.getenv("HUB_BINARY", ROOT / ".local/hub")).resolve()
 ENGINE = os.getenv("HUB_MIHOMO", "mihomo")
-PASSWORD = "fixture only password 12345"
+PASSWORD = "a1b2c3"
 
 
 def port():
@@ -164,6 +164,8 @@ rules: ['MATCH,DIRECT']
         assert b"MagicHub" in request("/", raw=True)[0]
         request("/api/dashboard", expected=401, anon=True)
         request("/api/login", "POST", {"Password": PASSWORD, "Token": token}, expected=403, headers={"Origin": "http://example.invalid"})
+        for invalid in ("a1234", "abcdef", "123456"):
+            request("/api/login", "POST", {"Password": invalid, "Token": token}, expected=400)
         request("/api/login", "POST", {"Password": PASSWORD, "Token": token})
         a, b = [request("/api/sources", "POST", {"Name": f"来源 {suffix}", "Kind": "subscription",
                                                "Input": fixture_origin + "/" + suffix}, expected=201)["ID"] for suffix in ("a", "b")]

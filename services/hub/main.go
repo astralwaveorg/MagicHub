@@ -19,8 +19,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 var buildRevision = "dev"
@@ -116,19 +114,15 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(st.Password) == 0 {
-		if len(in.Password) < 14 || len(in.Password) > 72 {
-			failure(w, 400, "密码长度须为 14–72 字节")
+		if !validNewPassword(in.Password) {
+			failure(w, 400, "密码至少 6 位，且包含字母和数字。")
 			return
 		}
 		if !eq(digest([]byte(in.Token)), st.Bootstrap) || !time.Now().Before(st.BootstrapUntil) {
 			failure(w, 403, "首次设置码无效或已过期")
 			return
 		}
-		password, e := bcrypt.GenerateFromPassword([]byte(in.Password), 12)
-		if e != nil {
-			respond(w, e)
-			return
-		}
+		password := hashPassword(in.Password)
 		e = h.store.change(func(s *State) error {
 			if len(s.Password) != 0 || !eq(digest([]byte(in.Token)), s.Bootstrap) || !time.Now().Before(s.BootstrapUntil) {
 				return bad("首次设置码无效")
@@ -143,7 +137,7 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 			respond(w, e)
 			return
 		}
-	} else if len(in.Password) > 72 || bcrypt.CompareHashAndPassword(st.Password, []byte(in.Password)) != nil {
+	} else if !verifyPassword(st.Password, in.Password) {
 		failure(w, 403, "密码错误")
 		return
 	}

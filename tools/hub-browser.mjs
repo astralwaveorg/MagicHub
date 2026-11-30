@@ -78,6 +78,7 @@ try {
   await click('.preset:first-child button');
   await until('!!document.querySelector("[role=dialog] input")');
   assert.match(await js('document.querySelector("[role=dialog] input").value'),/\/d\/.+\/config\.yaml$/);
+  assert.match(await js('document.querySelector("[role=dialog]").textContent'),/手动复制地址/);
   await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await until('!document.querySelector("[role=dialog]")');
@@ -89,13 +90,20 @@ try {
       assert(await js('document.documentElement.scrollWidth <= window.innerWidth+1'), `overflow ${width} tab ${tab}`);
     }
   }
+  await click('.nav [role=tab]:nth-child(3)');
+  const lookup = 'form:has(input[placeholder="example.com"])';
+  await until(`document.querySelector('${lookup} button')?.disabled === false`);
+  await js(`(()=>{const e=document.querySelector('${lookup} input');e.value='example.net';e.dispatchEvent(new Event('input',{bubbles:true}));e.form.requestSubmit()})()`);
+  await until(`document.querySelector('${lookup} [role=status]')?.textContent.includes('连接结果：通过代理')`);
   await click('.nav [role=tab]:nth-child(2)');
   await until('document.querySelectorAll("details.asset").length===2');
+  await js(`[...document.querySelectorAll('button')].find(e=>e.textContent==='更换订阅地址').click()`);
+  await until('document.activeElement.matches(".edit-source input[type=password]")');
   await cdp('Page.reload');
   await until('document.querySelectorAll(".preset").length===5');
   assert.equal(await js('document.documentElement.dataset.theme'),'dark');
   assert.deepEqual(issues,[]);
-  console.log('PASS: Chrome login, config copy fallback, evidence, theme and four responsive widths');
+  console.log('PASS: Chrome login, config copy fallback, rule lookup, source editing, theme and four responsive widths');
 } finally {
   await cdp('Browser.close',{},'').catch(()=>child.kill());
   await exited;

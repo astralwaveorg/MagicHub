@@ -15,11 +15,11 @@ import (
 type Preset struct{ ID, Name, Target, Help string }
 
 var presets = []Preset{
-	{"openclash", "家庭路由器 · OpenClash", "nodes", "复制节点地址，填入自有模板的 HTTP proxy-provider。保留原有规则、DNS 和策略。"},
-	{"stash", "Apple · Stash", "stash", "在 Stash 从 URL 下载配置。进入本机 On Demand 设置，按需排除家庭 Wi-Fi。"},
-	{"windows", "Windows · Clash Verge Rev", "mihomo", "在订阅页粘贴地址并启用配置；需要时自行开启系统代理或 TUN。"},
-	{"android", "Android · FlClash", "mihomo", "新增 URL 配置，选择配置后按系统提示授权 VPN。"},
-	{"linux", "Linux · Mihomo", "mihomo", "下载 YAML 后执行 mihomo -t -f config.yaml，再用 mihomo -f config.yaml 启动。仅监听回环 7890。"},
+	{"openclash", "家庭路由器 · OpenClash", "nodes", "把地址填入自有模板的 HTTP proxy-provider。原有规则、DNS 和策略照常使用。"},
+	{"stash", "Apple · Stash", "stash", "在 Stash 从 URL 下载配置。要在家里暂停代理，可在 On Demand 中排除家庭 Wi-Fi。"},
+	{"windows", "Windows · Clash Verge Rev", "mihomo", "在订阅页添加地址并启用配置。按需开启系统代理或 TUN。"},
+	{"android", "Android · FlClash", "mihomo", "添加远程配置并选中它。按系统提示授权 VPN。"},
+	{"linux", "Linux · Mihomo", "mihomo", "下载 YAML 后启动 Mihomo。默认只监听本机 127.0.0.1:7890。"},
 }
 
 func preset(id string) (Preset, bool) {

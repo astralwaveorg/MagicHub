@@ -25,8 +25,9 @@ label{display:grid;gap:4px;min-width:0;font-weight:550;font-size:.91rem}input,se
 .brand img{width:165px}.brand img.dark{display:none}:root[data-theme=dark] .brand img.dark{display:block}:root[data-theme=dark] .brand img.light{display:none}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .brand img.dark{display:block}:root:not([data-theme=light]) .brand img.light{display:none}}
 .top-actions,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-main,footer{max-width:1240px;margin:auto;padding:0 24px}footer{padding-block:32px;color:var(--muted);font-size:.85rem}footer span{padding-left:12px}
-.feedback{min-height:1.8rem;margin:8px 0;font-size:.92rem;font-weight:550}
+main,footer{max-width:1240px;margin:auto;padding:0 24px}footer{padding-block:32px;color:var(--muted);font-size:.85rem}
+.feedback{min-height:1.5rem;margin:4px 0;font-size:.92rem;font-weight:550}
+.field-help{font-size:.9rem}.login .field-help{margin-top:-8px}
 .nav{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:12px}
 .nav button{border:0;background:transparent}.nav button[data-state=active]{background:var(--accent);color:var(--on-accent)}
 .section{display:grid;gap:16px;margin-top:22px}.heading{display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between}
@@ -40,6 +41,7 @@ main,footer{max-width:1240px;margin:auto;padding:0 24px}footer{padding-block:32p
 .row{display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .row:last-child{border-bottom:0;padding-bottom:0}.row p,.row time{font-size:.9rem}.row ul{margin:6px 0;padding-left:18px;color:var(--muted)}
 summary{font-weight:650}details[open]>summary{margin-bottom:10px}.asset{padding:10px 0;border-bottom:1px solid var(--line)}
+.advanced{min-width:0;font-size:.91rem}.advanced ol{padding-inline-start:20px;margin:4px 0}.advanced li,.notice code{overflow-wrap:anywhere}.advanced .fields,.edit-source{margin-top:12px}
 .asset summary span{margin-left:12px;font-size:.9rem;color:var(--muted);font-weight:500}.asset p{font-size:.92rem;margin-bottom:4px}
 .panel>h2+.fields,.panel>.heading+.fields,.panel>summary+form{margin-top:12px}
 .overlay{position:fixed;inset:0;background:#0c1510aa;z-index:5}.dialog{position:fixed;z-index:6;top:50%;left:50%;transform:translate(-50%,-50%);width:min(480px,calc(100% - 24px));max-height:85vh;overflow:auto;background:var(--surface);border:1px solid var(--line);padding:20px;border-radius:14px;display:grid;gap:12px}
