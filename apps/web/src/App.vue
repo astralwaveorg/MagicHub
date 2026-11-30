@@ -43,7 +43,9 @@ const origin = window.location.origin
 const authenticated = ref(false), setup = ref(false), initial = ref(true), busy = ref(false)
 const page = ref('configs'), password = ref(''), token = ref(''), message = ref(''), error = ref('')
 const data = ref<Info>(), versionList = ref<Version[]>([]), versionChannel = ref<Channel>()
-const sources = computed(() => data.value?.Sources || []), nodes = computed(() => data.value?.Nodes || [])
+const nameOrder=new Intl.Collator('zh-CN',{numeric:true})
+const sources = computed(() => [...(data.value?.Sources || [])].sort((a,b)=>nameOrder.compare(a.Name,b.Name)||a.ID.localeCompare(b.ID)))
+const nodes = computed(() => [...(data.value?.Nodes || [])].sort((a,b)=>nameOrder.compare(a.Name,b.Name)||a.ID.localeCompare(b.ID)))
 const eligibleCount = computed(() => nodes.value.filter(n=>!n.Reason).length)
 const channels = computed(() => data.value?.Channels || [])
 const selectedDevice=ref('openclash')
@@ -139,16 +141,32 @@ async function load(reset=false) {
     rules.value=(data.value.Rules || []).map(r=>({...r}))
   }
 }
-async function recordUse(c:Channel,stage:string) {
-  await run(async()=>{await api('/api/channels/'+c.ID+'/receipt','POST',{Version:c.Version,Stage:stage});await load()},'已保存本版配置的使用记录。')
+const usageOpen=ref(false), usageId=ref(''), usageTrigger=ref<HTMLElement|null>(null)
+const usageChannel=computed(()=>channels.value.find(c=>c.ID===usageId.value && !c.Revoked))
+async function showUsage(c:Channel,event:Event){
+  usageId.value=c.ID; usageTrigger.value=event.currentTarget as HTMLElement; usageOpen.value=true
+  await run(()=>load())
 }
-async function refreshUsage(event:Event,c:Channel) {
-  if(!(event.currentTarget as HTMLDetailsElement).open) return
-  const previous=c.Receipt
-  try {
-    const receipt=await api<{Version:string;Stage:string}>('/api/channels/'+c.ID+'/receipt')
-    if(c.Version===receipt.Version && c.Receipt===previous) c.Receipt=receipt.Stage
-  } catch { if(authenticated.value && channels.value.includes(c) && !c.Revoked) error.value='未能刷新下载记录，请稍后再展开。' }
+async function recordUse(c:Channel,stage:string) {
+  await run(async()=>{
+    try{await api('/api/channels/'+c.ID+'/receipt','POST',{Version:c.Version,Stage:stage})}
+    finally{await load()}
+  },stage==='downloaded'?'已清除手动标记。':'已保存标记。')
+}
+function showSourceNodes(id:string){
+  probeScope.value=id;search.value='';excludedOnly.value=false;sourceView.value='nodes';changePage('sources')
+}
+function openIncident(kind:Incident['Kind']){
+  if(kind==='delivery'){changePage('configs');return}
+  sourceView.value=kind==='sync'?'list':'nodes';probeScope.value='';excludedOnly.value=false;search.value='';changePage('sources')
+}
+function eventDetail(detail:string){
+  const [id,...rest]=detail.split(' ')
+  const source=sources.value.find(s=>s.ID===id)
+  const device=devices.value.find(p=>p.ID===id)
+  if(rest[0]==='·')rest.shift()
+  if(source || device)return [source?.Name || device?.app, plain(rest.join(' '))].filter(Boolean).join(' · ')
+  return plain(detail)
 }
 async function loadEvents(target=1) {feed.value=await api<Feed>('/api/events?page='+target)}
 async function enter() {
@@ -179,7 +197,7 @@ const dirtySettings=computed(()=>!!data.value && JSON.stringify(settings.value)!
 function resetRules(){rules.value=(data.value?.Rules || []).map(r=>({...r}))}
 function resetSettings(){if(data.value)settings.value={...data.value.Settings}}
 
-function forgetSecrets(){selectedDevice.value='openclash';closeEditor();showPassword.value=false;feed.value=undefined;hit.value=undefined;versionOpen.value=false;dangerOpen.value=false;versionList.value=[];versionChannel.value=undefined;password.value='';token.value='';copy.value='';copyOpen.value=false;pushSecret.value='';agentSecret.value='';pointSecret.value=undefined;changeInput.value='';sourceForm.value.Input=''}
+function forgetSecrets(){usageOpen.value=false;usageId.value='';selectedDevice.value='openclash';closeEditor();showPassword.value=false;feed.value=undefined;hit.value=undefined;versionOpen.value=false;dangerOpen.value=false;versionList.value=[];versionChannel.value=undefined;password.value='';token.value='';copy.value='';copyOpen.value=false;pushSecret.value='';agentSecret.value='';pointSecret.value=undefined;changeInput.value='';sourceForm.value.Input=''}
 async function login(){
   await run(async()=>{
     if (setup.value && !validNewPassword(password.value)) throw new Error(`密码${passwordHint}`)
@@ -290,6 +308,9 @@ async function explain(){await run(async()=>{
   const result=await api<Inquiry>('/api/explain?'+new URLSearchParams({host,id}))
   if(host===explainHost.value&&id===explainChannel.value)hit.value=result
 })}
+const chainChoices=computed(()=>nodes.value.filter(n=>!n.Reason && ['ss','trojan','vmess','vless'].includes(n.Protocol) && (!draft.value.Group || n.Source===draft.value.Group)))
+watch(()=>draft.value.Group,()=>{if(!chainChoices.value.some(n=>n.ID===draft.value.Entry))draft.value.Entry='';if(!chainChoices.value.some(n=>n.ID===draft.value.Exit))draft.value.Exit=''})
+const incompleteChain=computed(()=>Boolean(draft.value.Entry)!==Boolean(draft.value.Exit))
 function focusMain(){document.getElementById('main-content')?.focus()}
 function changePage(tab:string|number){
  const key=String(tab)
@@ -308,7 +329,7 @@ function changePage(tab:string|number){
     <div class="top-actions"><button id="theme-toggle" type="button" :aria-label="themeAction" :title="themeAction" @click="toggleTheme"><HubIcon :name="theme==='dark'?'sun':'moon'"/></button><button v-if="authenticated" class="plain" :disabled="busy" @click="logout">退出登录</button></div>
   </header>
   <main id="main-content" tabindex="-1">
-    <div v-if="authenticated && !initial && !editor && !dangerOpen && !versionOpen && !copyOpen && (busy || error || message)" class="feedback-wrap"><p v-if="error" class="feedback error" role="alert">{{ error }}</p>
+    <div v-if="authenticated && !initial && !editor && !dangerOpen && !versionOpen && !usageOpen && !copyOpen && (busy || error || message)" class="feedback-wrap"><p v-if="error" class="feedback error" role="alert">{{ error }}</p>
     <p v-else class="feedback" role="status" aria-live="polite">{{ message || (busy && !initial ? '正在处理…' : '') }}</p><button v-if="!busy" aria-label="关闭提示" class="icon-btn" @click="message='';error=''"><HubIcon name="close"/></button></div>
     <section v-if="initial" class="login panel"><h1>正在连接 MagicHub…</h1></section>
     <section v-else-if="connectionFailed" class="login panel"><h1>无法打开工作台</h1><p role="alert">{{ error }}</p><button class="primary" @click="enter">重试连接</button></section>
@@ -329,7 +350,7 @@ function changePage(tab:string|number){
       </TabsList>
 
       <TabsContent value="configs" class="section">
-        <div class="heading"><h1>设备配置</h1><span class="pill">{{ eligibleCount }} 个节点可入组</span></div>
+        <div class="heading"><h1>设备配置</h1><span class="pill">{{ eligibleCount }} 个节点可用于代理</span></div>
         <p v-if="!sources.length" class="notice">还没有节点来源。 <button class="link" @click="openEditor('add',$event)">添加来源</button></p>
         <p v-else-if="!nodes.length" class="notice">还没有导入节点。 <button class="link" @click="sourceView='list';changePage('sources')">查看同步结果</button></p>
         <p v-else-if="!eligibleCount" class="notice">暂时没有节点可用于代理。 <button class="link" @click="sourceView='nodes';changePage('sources')">测试节点或查看原因</button></p>
@@ -344,29 +365,24 @@ function changePage(tab:string|number){
         </fieldset>
         <section v-if="device" id="device-configs" class="panel config-list" aria-labelledby="config-heading">
           <div class="heading">
-            <div><h2 id="config-heading">{{ device.app }} 配置</h2><p>{{ device.format }}</p></div>
-            <button id="new-address" class="secondary" :disabled="busy" @click="openEditor('custom',$event)"><HubIcon name="add"/>新建独立地址</button>
+            <div><h2 id="config-heading">{{ device.app }} 配置</h2><p>{{ device.Target==='nodes' ? 'Mihomo 纯节点 · 配合自有模板使用' : device.format+' · 含节点和分流规则' }}</p></div>
+            <button id="new-address" class="secondary" :disabled="busy" @click="openEditor('custom',$event)"><HubIcon name="add"/>新建地址</button>
           </div>
-          <details :key="device.ID" class="advanced device-guide"><summary>{{ device.app }} 使用方法</summary>
+          <details :key="device.ID" class="advanced device-guide"><summary>如何导入</summary>
             <p>{{ device.Help }}</p><ol v-if="device.ID==='linux'"><li>保存为 <code>config.yaml</code>，运行 <code>mihomo -t -f config.yaml</code> 检查。</li><li>运行 <code>mihomo -f config.yaml</code> 启动。</li></ol>
           </details>
           <ul class="config-rows">
             <li v-for="c in activeConfigs" :key="c?.Name ? c.ID : device.ID+'-default'" class="config-row">
               <div><strong>{{ c?.Name || '默认配置' }}</strong>
-                <p>{{ !c ? '首次复制时生成地址' : c.Ready ? '可下载 · '+(c.Count ?? 0)+' 个节点' : '暂无可下载的配置' }}{{ c?.Hold ? ' · 已暂停自动更新' : '' }}</p>
+                <p>{{ !c ? '复制时会生成地址' : c.Ready ? '可下载 · '+(c.Count ?? 0)+' 个节点' : '暂无可下载的配置' }}{{ c?.Hold ? ' · 已暂停自动更新' : '' }}</p>
                 <p v-if="c?.Ready && !c.Count">当前没有可用的代理节点。</p>
               </div>
               <div class="actions">
-                <button class="primary copy-config" :disabled="busy || (!!c && !c.URL)" @click="c ? c.URL && copyValue(c.URL,c.Ready) : issue(device.ID)"><HubIcon name="copy"/>{{ device.Target==='nodes'?'复制纯节点地址':'复制配置地址' }}</button>
-                <a v-if="c?.Ready && c.URL" class="button" :href="c.URL" download>下载 YAML</a>
+                <button class="primary copy-config" :aria-label="device.app+(device.Target==='nodes'?'：复制纯节点地址':'：复制配置地址')" :disabled="busy || (!!c && !c.URL)" @click="c ? c.URL && copyValue(c.URL,c.Ready) : issue(device.ID)"><HubIcon name="copy"/>复制地址</button>
+                <a v-if="c?.Ready && c.URL" class="button" :href="c.URL" download :aria-label="device.app+'：下载 YAML 文件'">下载</a>
               </div>
-              <details v-if="c" class="config-tools" @toggle="refreshUsage($event,c)"><summary>管理地址</summary><div class="actions">
-                <template v-if="c.Ready">
-                  <span class="field-help">{{ c.Receipt==='used'?'已手动确认：代理可用':c.Receipt==='imported'?'已手动确认：设备已导入':c.Receipt==='downloaded'?'本版配置已下载，设备导入未确认':'本版配置暂无下载记录' }}</span>
-                  <button v-if="c.Receipt==='downloaded'" :disabled="busy" @click="recordUse(c,'imported')">确认已在设备导入</button>
-                  <button v-if="c.Receipt==='imported' && c.Count" :disabled="busy" @click="recordUse(c,'used')">确认代理访问成功</button>
-                  <button v-if="c.Receipt==='used' || c.Receipt==='imported'" :disabled="busy" @click="recordUse(c,'downloaded')">清除设备确认</button>
-                </template>
+              <details v-if="c" class="config-tools"><summary>更多操作</summary><div class="actions">
+                <button v-if="c.Ready" :disabled="busy" @click="showUsage(c,$event)">使用记录</button>
                 <button :disabled="busy" @click="history(c)">版本记录</button>
                 <button class="danger" :disabled="busy" @click="ask('撤销地址',`撤销「${configName(c)}」后，此地址不能再下载配置或规则。设备上已导入的配置需手动删除。`,async()=>{await api('/api/channels/'+c.ID,'DELETE');await load()},'地址已撤销。')">撤销地址</button>
               </div></details>
@@ -380,14 +396,14 @@ function changePage(tab:string|number){
         <div class="heading"><h1>来源与节点</h1><button id="new-source" class="primary" :disabled="busy || !!pushSecret" @click="openEditor('add',$event)"><HubIcon name="add"/>添加来源</button></div>
         <TaskSwitch v-model="sourceView" label="资产视图" :options="{list:'我的来源',nodes:'节点测试'}"/>
 
-        <aside v-if="pushSecret" class="notice stack"><h2>VPS 推送密钥只显示一次</h2><label>推送地址<input readonly :value="`${origin}/push/${pushId}`"></label><label>Bearer 密钥<input readonly :value="pushSecret"></label><p>用 POST 发送 JSON。填入 <code>Sequence</code>（递增整数）、<code>At</code>（UTC RFC 3339）和 <code>Content</code>（节点链接或 YAML）。</p><button @click="pushSecret=''">已保存，隐藏密钥</button></aside>
+        <aside v-if="pushSecret" class="notice stack"><h2>VPS 推送密钥只显示一次</h2><label>推送地址<input readonly :value="`${origin}/push/${pushId}`"></label><label>Bearer 密钥<input readonly :value="pushSecret"></label><p>用 POST 发送 JSON。填入 <code>Sequence</code>（递增整数）、<code>At</code>（UTC RFC 3339）和 <code>Content</code>（节点链接或 YAML）。</p><button @click="pushSecret=''">收起密钥</button></aside>
         <div v-if="sourceView==='list'" class="panel">
-          <h2>我的来源 <small>{{ sources.length }}</small></h2><p v-if="!sources.length">暂无来源。</p>
+          <div class="heading"><h2>我的来源 <small>{{ sources.length }}</small></h2><button class="plain" :disabled="busy" @click="run(()=>load(),'已刷新来源列表。')">刷新</button></div><p v-if="!sources.length">暂无来源。</p>
           <div v-for="s in sources" :key="s.ID" class="row">
-            <div><strong>{{ s.Name }}</strong><p>{{ kinds[s.Kind] }} · {{ s.Count }} 个节点</p><p v-if="s.RetryAt.startsWith('0001')">{{ plain(s.Status) }}</p><SourceIssueDialog v-else failure :source="s.Name" :kind="s.Kind" :reason="s.Status" :count="s.Count" :checked="date(s.Checked)" :retry="date(s.RetryAt)"/><p v-if="!s.Checked.startsWith('0001')">上次同步尝试：{{ date(s.Checked) }}<template v-if="!s.RetryAt.startsWith('0001') && s.Kind==='subscription'"> · 此时间后可自动重试：{{ date(s.RetryAt) }}</template></p>
+            <div><strong>{{ s.Name }}</strong><p>{{ kinds[s.Kind] }} · <button v-if="s.Count" class="link source-count" :aria-label="s.Name+'：查看 '+s.Count+' 个节点'" @click="showSourceNodes(s.ID)">{{ s.Count }} 个节点</button><template v-else>尚无节点</template></p><p v-if="s.RetryAt.startsWith('0001')">{{ plain(s.Status) }}</p><SourceIssueDialog v-else failure :source="s.Name" :kind="s.Kind" :reason="s.Status" :count="s.Count" :checked="date(s.Checked)" :retry="date(s.RetryAt)"/><p v-if="!s.Checked.startsWith('0001')">最近同步：{{ date(s.Checked) }}<template v-if="!s.RetryAt.startsWith('0001') && s.Kind==='subscription'"> · 下次重试不早于 {{ date(s.RetryAt) }}</template></p>
               <div v-if="s.Excluded" class="issue-links"><SourceIssueDialog v-for="(n,reason) in s.Excluded" :key="reason" :source="s.Name" :kind="s.Kind" :reason="reason" :count="n" :items="s.Issues?.[reason]" :checked="date(s.Checked)"/></div>
             </div>
-            <div class="actions"><button v-if="s.Kind!=='vps'" :disabled="busy" @click="sync(s.ID)">立即同步</button><button v-if="s.Kind!=='vps'" :disabled="busy" @click="editSource(s.ID,$event)">{{ s.Kind==='subscription' ? '更换订阅地址' : '更换节点内容' }}</button>
+            <div class="actions"><button v-if="s.Kind!=='vps'" :disabled="busy" @click="sync(s.ID)">立即同步</button><button v-if="s.Kind!=='vps'" :disabled="busy" @click="editSource(s.ID,$event)">{{ s.Kind==='subscription' ? '更换地址' : '编辑节点' }}</button>
               <button class="danger" :disabled="busy" @click="ask('移除来源',`移除「${s.Name}」后，MagicHub 不再提供该来源的节点。请在设备上手动删除已下载的内容。`,async()=>{await api('/api/sources/'+s.ID,'DELETE');if(probeScope===s.ID)probeScope='';await load();if(settings.GroupSource===s.ID)settings.GroupSource=data!.Settings.GroupSource},'来源已移除。')">移除来源</button>
             </div>
           </div>
@@ -396,22 +412,22 @@ function changePage(tab:string|number){
         <div v-else class="panel">
           <div class="heading"><div><h2>节点测试</h2><p>展开节点可看测试结果，以及未加入代理组的原因。</p></div></div>
           <div class="fields"><label>搜索节点<input v-model="search" type="search" placeholder="名称、地区或协议"></label>
-            <label>来源范围<select v-model="probeScope"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
+            <label>测试来源<select v-model="probeScope"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <button class="primary" :disabled="busy || !nodes.some(n=>n.Protocol!=='wireguard' && (!probeScope || n.Source===probeScope))" @click="probe()">测试节点</button>
           </div>
           <label class="checkbox"><input v-model="excludedOnly" type="checkbox">只看未入组节点</label>
-          <p class="field-help">每次最多测试所选来源的 {{ data?.Settings.Budget ?? 20 }} 个节点。搜索和「只看未入组节点」仅筛选列表。</p>
+          <p class="field-help">每次最多测试所选来源的 {{ data?.Settings.Budget ?? 20 }} 个节点。搜索和筛选不会改变测试范围。</p>
           <p v-if="!visibleNodes.length">{{ nodes.length ? '没有匹配的节点。' : '同步来源后，这里会显示节点。' }} <button v-if="search || excludedOnly || probeScope" class="link" @click="search='';excludedOnly=false;probeScope=''">清除筛选</button></p>
           <details v-for="n in visibleNodes" :key="n.ID" class="asset">
             <summary><strong>{{ n.Name }}</strong><span>{{ n.Protocol }} · {{ n.Reason ? plain(n.Reason) : '已加入代理组' }}</span></summary>
             <p>来源：{{ sourceName(n.Source) }} · 编号：{{ n.ID.slice(0,6) }}</p>
-            <p v-if="n.Protocol!=='wireguard'">{{ plain(n.Evidence.Status || '未测试') }} · 出口地区：{{ n.Evidence.ExitRegion || '未知' }}{{ n.Evidence.ExitFamily ? '（'+n.Evidence.ExitFamily+'）' : '' }} · 测试时间：{{ date(n.Evidence.Checked) }} · 结果有效至：{{ date(n.Evidence.Until) }}</p>
+            <p v-if="n.Protocol!=='wireguard'">{{ plain(n.Evidence.Status || '未测试') }} · 出口地区：{{ n.Evidence.ExitRegion || '未知' }}{{ n.Evidence.ExitFamily ? '（'+n.Evidence.ExitFamily+'）' : '' }}<template v-if="!n.Evidence.Checked.startsWith('0001')"> · {{ date(n.Evidence.Checked) }} 测试</template><template v-if="!n.Evidence.Until.startsWith('0001')"> · 有效至 {{ date(n.Evidence.Until) }}</template></p>
             <p v-if="n.Evidence.LastFailure">上次测试未通过：{{ n.Evidence.LastFailure }}</p>
             <p v-if="n.Protocol!=='wireguard'">{{ plain(n.ObservedBy) }}</p>
             <div v-if="data?.Settings.ServiceProbe && n.Protocol!=='wireguard'" class="stack">
               <p>Wikipedia 首页：{{ validUntil(n.Evidence.Service.ReachableUntil) ? '可访问' : (n.Evidence.Service.Status ? '结果未知或已过期' : '未测试') }}。设备测试：{{ validUntil(n.Evidence.Service.QualifiedUntil) ? '已确认，有效至 '+date(n.Evidence.Service.QualifiedUntil) : '未确认或已过期' }}。</p>
-              <div class="actions"><button v-if="validUntil(n.Evidence.Service.ReachableUntil)" :disabled="busy" @click="ask('确认设备测试通过','请先在设备上只使用此节点，并确认能打开 Wikipedia。',()=>receipt(n.ID,true),'已记录设备测试结果。')">确认设备测试通过</button>
-              <button v-if="validUntil(n.Evidence.Service.QualifiedUntil)" :disabled="busy" @click="run(()=>receipt(n.ID,false),'已撤销设备测试结果。')">撤销设备测试结果</button></div>
+              <div class="actions"><button v-if="validUntil(n.Evidence.Service.ReachableUntil)" :disabled="busy" @click="ask('确认设备测试通过','在设备上只使用这个节点，打开 Wikipedia 后再确认。',()=>receipt(n.ID,true),'已记录设备测试结果。')">标记可访问</button>
+              <button v-if="validUntil(n.Evidence.Service.QualifiedUntil)" :disabled="busy" @click="run(()=>receipt(n.ID,false),'已撤销设备测试结果。')">清除标记</button></div>
             </div>
             <p v-if="n.StashReason">{{ plain(n.StashReason) }}</p>
             <p v-if="n.Reused">同一出口的其他节点可以访问 Wikipedia（{{ date(n.Reused.At) }} 测得，有效至 {{ date(n.Reused.Until) }}）。此结果仅供参考，不计入本节点的测试或入组条件。</p>
@@ -425,22 +441,22 @@ function changePage(tab:string|number){
 
       <TabsContent value="rules" class="section">
         <h1>分流规则</h1>
-        <TaskSwitch v-model="rulesView" label="规则任务" :options="{edit:'我的规则',lookup:'匹配查询',group:'代理组',external:'外部规则集'}"/>
+        <TaskSwitch v-model="rulesView" label="规则任务" :options="{edit:'我的规则',lookup:'查规则',group:'代理组',external:'外部规则集'}"/>
         <form v-if="rulesView==='group'" class="panel stack" @submit.prevent="run(async()=>{await api('/api/settings','PUT',settings);await load()},'代理组和测试设置已保存。')">
           <h2>代理组和自动测试</h2><p>通过连接测试的节点才会加入代理组。没有可用节点时，需要代理的连接会被拒绝。</p>
           <div class="fields"><label>允许的来源<select v-model="settings.GroupSource"><option value="">所有来源</option><option v-if="settings.GroupSource && !sources.some(s=>s.ID===settings.GroupSource)" :value="settings.GroupSource">原来源已移除（不再入组）</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <label>允许的协议<select v-model="settings.GroupProtocol"><option value="">所有协议</option><option v-for="p in ['ss','trojan','vless','vmess','hysteria2']" :key="p">{{ p }}</option></select></label>
-            <label>自动测试哪些来源<select v-model="settings.ProbeSource"><option value="">所有来源</option><option v-if="settings.ProbeSource && !sources.some(s=>s.ID===settings.ProbeSource)" :value="settings.ProbeSource">原来源已移除（暂停测试）</option><option v-for="s in sources.filter(s=>s.Kind!=='wireguard')" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
+            <label>自动测试的来源<select v-model="settings.ProbeSource"><option value="">所有来源</option><option v-if="settings.ProbeSource && !sources.some(s=>s.ID===settings.ProbeSource)" :value="settings.ProbeSource">原来源已移除（暂停测试）</option><option v-for="s in sources.filter(s=>s.Kind!=='wireguard')" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <label>测试间隔（分钟）<input v-model.number="settings.IntervalMinutes" type="number" min="5" max="1440" required></label>
-            <label>每次最多测几个节点<input v-model.number="settings.Budget" type="number" min="1" max="30" required></label>
+            <label>每轮节点上限<input v-model.number="settings.Budget" type="number" min="1" max="30" required></label>
           </div>
           <label class="checkbox"><input v-model="settings.ServiceProbe" type="checkbox" aria-describedby="service-help">测试 Wikipedia 首页</label>
-          <p id="service-help" class="field-help">每个待测节点会额外请求一次 Wikipedia 首页。「用设备已验证的节点（VERIFIED）」还要求有效的设备测试结果。此测试不验证其他网站或账号。</p>
-          <p class="field-help">范围内有 {{ scheduledCount }} 个可测节点，本轮最多测试 {{ Math.min(scheduledCount,Math.max(0,settings.Budget || 0)) }} 个。优先测试未测或最久未测的节点。</p>
+          <p id="service-help" class="field-help">每个节点多测一次 Wikipedia。要让规则使用「设备已验证」的节点，还需在设备上打开 Wikipedia，再回来标记。</p>
+          <p class="field-help">共 {{ scheduledCount }} 个节点，每轮最多测试 {{ Math.min(scheduledCount,Math.max(0,settings.Budget || 0)) }} 个。优先测试未测或最久未测的节点。</p>
           <div class="actions"><button class="primary" :disabled="busy || !dirtySettings">保存设置</button><template v-if="dirtySettings"><button type="button" :disabled="busy" @click="resetSettings">撤回更改</button><small>未保存</small></template></div>
         </form>
         <form v-if="rulesView==='edit'" class="panel stack" @submit.prevent="saveRules">
-          <h2>我的规则</h2><p>按顺序检查，使用第一条匹配的规则。MagicHub 管理地址优先，其次是我的规则、外部规则集，最后使用默认代理。OpenClash 纯节点地址仍由你的模板决定如何分流。</p>
+          <h2>我的规则</h2><p>从上往下匹配，第一条命中就生效。</p><details class="advanced"><summary>规则的优先顺序</summary><p>管理地址 → 我的规则 → 外部规则集 → 默认代理。OpenClash 只下载节点，使用你模板里的规则。</p></details>
           <p v-if="!rules.length">还没有自定义规则。</p>
           <div v-for="(r,i) in rules" :key="i" class="fields rule">
             <label>匹配方式<select v-model="r.Kind"><option v-for="(label,kind) in ruleTypes" :key="kind" :value="kind">{{ label }}</option></select></label>
@@ -451,10 +467,10 @@ function changePage(tab:string|number){
           <div class="actions"><button type="button" @click="rules.push({Kind:'DOMAIN',Value:'',Policy:'PROXY'})">添加规则</button><button class="primary" :disabled="busy || !dirtyRules">保存规则</button><template v-if="dirtyRules"><button type="button" :disabled="busy" @click="resetRules">撤回更改</button><small>未保存</small></template></div>
         </form>
         <form v-if="rulesView==='lookup'" class="panel stack" @submit.prevent="explain">
-          <h2>查流量走哪条规则</h2><div class="fields">
+          <h2>查询域名或 IP 的规则</h2><div class="fields">
             <label>域名或 IP<input v-model.trim="explainHost" required placeholder="example.com"></label>
             <label>配置<select v-model="explainChannel"><option value="">默认完整配置</option><option v-for="c in channels.filter(c=>!c.Revoked && c.Preset!=='openclash')" :key="c.ID" :value="c.ID">{{ configName(c) }}</option></select></label>
-          </div><button :disabled="busy">查看匹配结果</button>
+          </div><button :disabled="busy">查询</button>
           <div v-if="hit" class="notice" role="status">
             <p><strong>连接结果：{{ policies[hit.Action] || hit.Action }}</strong></p>
             <p>匹配的规则：{{ ruleLayers[hit.Layer] || hit.Layer }} <code>{{ hit.Rule }}</code></p>
@@ -463,10 +479,10 @@ function changePage(tab:string|number){
           </div><p class="field-help">按当前保存的规则判断。设备上的旧配置或暂停更新的版本可能不同。</p>
         </form>
         <div v-if="rulesView==='external'" class="panel stack"><h2>导入外部规则集</h2>
-          <p>规则集必须允许再分发，并使用含 <code>payload</code> 的经典 YAML 格式。更新时先导入新版本，再移除旧版本。</p>
+          <p>导入后，设备从 MagicHub 下载规则。</p><details class="advanced"><summary>文件要求</summary><p>请使用允许再分发的经典 YAML 规则集，文件需包含 <code>payload</code>。更新时先导入新版，再撤销旧版。</p></details>
           <form class="stack" @submit.prevent="addRuleset">
             <div class="fields"><label>名称<input v-model="ruleset.Name" required></label><label>规则集地址（HTTPS）<input v-model="ruleset.URL" required type="url"></label>
-              <label>文件的 SHA-256<input v-model.trim="ruleset.SHA256" minlength="64" maxlength="64" required></label><label>再分发许可证<input v-model.trim="ruleset.License" required></label>
+              <label>文件校验值（SHA-256）<input v-model.trim="ruleset.SHA256" minlength="64" maxlength="64" required></label><label>许可证名称<input v-model.trim="ruleset.License" required></label>
               <label>如何连接<select v-model="ruleset.Policy"><option v-for="(label,p) in policies" :key="p" :value="p">{{ label }}</option></select></label>
             </div><button class="primary" :disabled="busy">验证并导入</button>
           </form>
@@ -480,27 +496,27 @@ function changePage(tab:string|number){
         <section v-if="data?.Alerts?.length" class="panel stack"><h2>故障与恢复</h2>
           <div v-for="a in data.Alerts" :key="a.Kind" class="row"><div><strong>{{ a.Active ? incidentNames[a.Kind] : '已恢复：'+incidentNames[a.Kind] }}</strong>
             <p>{{ date(a.Changed) }}{{ a.Active && a.Kind!=='probe' ? ' · 影响 '+a.Count+(a.Kind==='sync'?' 个来源':' 个配置') : '' }}</p></div>
-            <button v-if="a.Active" class="link" @click="sourceView=a.Kind==='sync'?'list':'nodes';changePage('sources')">{{ a.Kind==='sync'?'查看同步结果':'查看节点测试' }}</button>
+            <button v-if="a.Active" class="link" @click="openIncident(a.Kind)">{{ a.Kind==='delivery'?'查看配置':a.Kind==='sync'?'查看来源':'查看节点' }}</button>
           </div></section>
         <div v-if="opsView==='events'" class="panel stack"><h2>最近操作</h2>
-          <div v-for="(e,i) in feed?.Events" :key="i" class="row"><div><strong>{{ plain(e.Action) }}</strong><p v-if="e.Detail">{{ plain(e.Detail) }}</p></div><time :datetime="e.At">{{ date(e.At) }}</time></div>
+          <div v-for="(e,i) in feed?.Events" :key="i" class="row"><div><strong>{{ plain(e.Action) }}</strong><p v-if="e.Detail">{{ eventDetail(e.Detail) }}</p></div><time :datetime="e.At">{{ date(e.At) }}</time></div>
           <p v-if="feed && !feed.Events.length">暂无运行记录。</p>
-          <div class="actions"><button v-if="feed && feed.Total>20" :disabled="busy || !feed || feed.Page<=1" @click="run(()=>loadEvents(feed!.Page-1))">上一页</button><span v-if="feed && feed.Total>20">第 {{ feed.Page }} 页</span><button v-if="feed && feed.Total>20" :disabled="busy || !feed || feed.Page*20>=feed.Total" @click="run(()=>loadEvents(feed!.Page+1))">下一页</button><button :disabled="busy" @click="run(()=>loadEvents())">刷新记录</button><button class="danger" :disabled="busy" @click="ask('清空运行记录','将删除操作记录。配置、节点和版本会保留。',async()=>{await api('/api/events','DELETE');await loadEvents()},'运行记录已清空。')">清空记录</button></div>
+          <div class="actions"><button v-if="feed && feed.Total>20" :disabled="busy || !feed || feed.Page<=1" @click="run(()=>loadEvents(feed!.Page-1))">上一页</button><span v-if="feed && feed.Total>20">第 {{ feed.Page }} 页</span><button v-if="feed && feed.Total>20" :disabled="busy || !feed || feed.Page*20>=feed.Total" @click="run(()=>loadEvents(feed!.Page+1))">下一页</button><button :disabled="busy" @click="run(()=>loadEvents())">刷新</button><button class="danger" :disabled="busy" @click="ask('清空运行记录','将删除操作记录。配置、节点和版本会保留。',async()=>{await api('/api/events','DELETE');await loadEvents()},'运行记录已清空。')">清空记录</button></div>
         </div>
         <details v-if="opsView==='tools'" class="panel"><summary>从另一台设备测试</summary>
           <p>用另一台可信设备测试指定节点。测试凭据只能提交该节点的结果，不能读取订阅。结果不影响入组。</p>
           <form class="stack" @submit.prevent="addPoint"><div class="fields">
             <label>名称<input v-model="pointForm.Name" required placeholder="例如：蜂窝网络"></label>
             <label>要测试的节点<select v-model="pointForm.Asset" required><option value="">请选择节点</option><option v-for="n in nodes.filter(n=>n.Protocol!=='wireguard')" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
-          </div><button class="primary" :disabled="busy || !!pointSecret || !nodes.some(n=>n.Protocol!=='wireguard')">生成测试凭据</button></form>
+          </div><button class="primary" :disabled="busy || !!pointSecret || !nodes.some(n=>n.Protocol!=='wireguard')">生成测试密钥</button><p v-if="!nodes.some(n=>n.Protocol!=='wireguard')" class="field-help">先添加并同步一个代理节点，再生成测试密钥。</p></form>
           <div v-if="pointSecret" class="notice stack"><label>结果提交地址<input readonly :value="pointSecret.URL"></label><label>Bearer 密钥（只显示一次）<input readonly :value="pointSecret.Token"></label>
-            <p>在另一台设备选用该节点，再运行仓库中的 <code>tools/point-report.py</code>。终端会隐藏输入的密钥。</p><button @click="pointSecret=undefined">已保存，隐藏密钥</button>
+            <p>在另一台设备选用该节点，再运行仓库中的 <code>tools/point-report.py</code>。终端会隐藏输入的密钥。</p><button @click="pointSecret=undefined">收起密钥</button>
           </div>
           <div v-for="p in data?.Points" :key="p.ID" class="row"><p>{{ p.Name }} · 节点 {{ p.Asset.slice(0,6) }}</p><button :disabled="busy" class="danger" @click="ask('撤销测试地址',`撤销「${p.Name}」后，该地址无法提交结果，已有结果也不会显示。`,async()=>{await api('/api/probe-points/'+p.ID,'DELETE');await load()},'测试地址已撤销。')">撤销测试地址</button></div>
         </details>
         <details v-if="opsView==='tools'" class="panel"><summary>Agent 只读访问</summary><div class="stack"><p>Agent 可读取来源和节点状态，不会看到订阅地址或节点凭据。它不能下载配置或修改规则。</p>
           <div class="actions"><button :disabled="busy || !!agentSecret" @click="ask('生成 Agent 密钥','旧密钥会立即失效。新密钥只显示一次。',async()=>{agentSecret=(await api<{Token:string}>('/api/agent-token','POST')).Token},'密钥已生成。请现在保存。')">生成新密钥</button><button class="danger" :disabled="busy" @click="ask('撤销 Agent 密钥','撤销后，Agent 将无法读取来源和节点状态。',async()=>{await api('/api/agent-token','DELETE');agentSecret=''},'Agent 密钥已撤销。')">撤销密钥</button></div>
-          <template v-if="agentSecret"><p><code>GET /agent/v1/status</code></p><label>Bearer 密钥<input readonly :value="agentSecret"></label><button @click="agentSecret=''">已保存，隐藏密钥</button></template>
+          <template v-if="agentSecret"><p><code>GET /agent/v1/status</code></p><label>Bearer 密钥<input readonly :value="agentSecret"></label><button @click="agentSecret=''">收起密钥</button></template>
         </div></details>
       </TabsContent>
     </TabsRoot>
@@ -538,17 +554,18 @@ function changePage(tab:string|number){
               <label>设备或应用<select v-model="draft.Preset" @change="draft.Entry='';draft.Exit=''"><option v-for="p in data?.Presets" :key="p.ID" :value="p.ID">{{ p.Name }}</option></select></label>
               <label>节点来源<select v-model="draft.Group"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
               <label>节点名称格式<select v-model="draft.Display"><option value="original">名称 + 固定编号</option><option value="region">实测地区 + 名称 + 固定编号</option></select></label>
-              <label v-if="draft.Preset!=='openclash'">如何选节点<select v-model="draft.Strategy"><option value="fallback">节点不可用时自动切换</option><option value="select">手动选择</option><option value="url-test">按测试结果自动选</option></select></label>
+              <label v-if="draft.Preset!=='openclash'">如何选节点<select v-model="draft.Strategy"><option value="fallback">故障时自动切换</option><option value="select">手动选择</option><option value="url-test">按延迟选择</option></select></label>
             </div>
             <details v-if="['windows','android','linux'].includes(draft.Preset)" class="advanced">
               <summary>两跳代理（可选）</summary>
-              <p>两跳只用于选了 CHAIN 的规则。两个节点都要通过连接测试。整条链路还需在客户端验证。</p>
-              <div class="fields">
-                <label>第一跳<select v-model="draft.Entry"><option value="">不设置</option><option v-for="n in nodes" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
-                <label>第二跳<select v-model="draft.Exit"><option value="">不设置</option><option v-for="n in nodes" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
+              <p>选择流量依次经过的两个节点。只有设为「使用两跳代理」的规则会走这条路径。请在设备上测试整条路径。</p>
+              <p v-if="chainChoices.length<2" class="field-help">当前可选节点不足两个。先测试节点，或改选其他来源。</p>
+              <div v-else class="fields">
+                <label>入口节点<select v-model="draft.Entry"><option value="">不设置</option><option v-for="n in chainChoices" :disabled="n.ID===draft.Exit" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
+                <label>出口节点<select v-model="draft.Exit"><option value="">不设置</option><option v-for="n in chainChoices" :disabled="n.ID===draft.Entry" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
               </div>
             </details>
-            <div class="actions"><button type="button" :disabled="busy" @click="closeEditor();error='';message=''">取消</button><button class="primary" :disabled="busy">创建并复制地址</button></div>
+            <div class="actions"><button type="button" :disabled="busy" @click="closeEditor();error='';message=''">取消</button><span v-if="incompleteChain" role="status">请选择另一个节点，或将两项都设为「不设置」。</span><button class="primary" :disabled="busy || incompleteChain">创建并复制</button></div>
           </form>
   </EditSheet>
   <DialogRoot v-model:open="copyOpen" @update:open="v=>{if(!v)copy=''}">
@@ -556,6 +573,31 @@ function changePage(tab:string|number){
   </DialogRoot>
   <DialogRoot v-model:open="dangerOpen">
     <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog" @close-auto-focus="e=>restoreControl(e,dangerTrigger)"><DialogTitle>{{ dangerTitle }}</DialogTitle><DialogDescription>{{ dangerText }}</DialogDescription><div class="actions"><DialogClose>取消</DialogClose><button class="danger" @click="confirm">{{ dangerTitle }}</button></div></DialogContent></DialogPortal>
+  </DialogRoot>
+  <DialogRoot v-model:open="usageOpen">
+    <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog usage-dialog" @close-auto-focus="e=>restoreControl(e,usageTrigger)">
+      <div class="heading"><DialogTitle>使用记录</DialogTitle><DialogClose as-child><button class="icon-btn" aria-label="关闭使用记录"><HubIcon name="close"/></button></DialogClose></div>
+      <DialogDescription>{{ usageChannel ? configName(usageChannel)+' · 当前版本' : '当前配置' }}</DialogDescription>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="busy" role="status">正在更新…</p>
+      <template v-else-if="usageChannel?.Ready && !error">
+        <dl class="usage-steps">
+          <div><dt>下载</dt><dd>{{ usageChannel.Receipt ? '已下载' : '暂无下载记录' }}</dd></div>
+          <div><dt>导入设备</dt><dd>{{ ['imported','used'].includes(usageChannel.Receipt || '') ? '你已确认' : '未标记' }}</dd></div>
+          <div><dt>代理可用</dt><dd>{{ usageChannel.Receipt==='used' ? '你已确认' : '未标记' }}</dd></div>
+        </dl>
+        <p class="field-help">下载由网站记录。导入和使用由你标记，跳过也能正常使用。</p>
+        <p v-if="usageChannel.Receipt==='downloaded'">在设备上导入这份配置后，可标记为已导入。</p>
+        <p v-if="usageChannel.Receipt==='imported' && usageChannel.Count">用这份配置成功访问需要代理的网站后，可标记为可用。</p>
+        <div class="actions">
+          <button v-if="usageChannel.Receipt==='downloaded'" class="primary" @click="recordUse(usageChannel,'imported')">标记已导入</button>
+          <button v-if="usageChannel.Receipt==='imported' && usageChannel.Count" class="primary" @click="recordUse(usageChannel,'used')">标记可用</button>
+          <button v-if="['used','imported'].includes(usageChannel.Receipt || '')" @click="recordUse(usageChannel,'downloaded')">清除标记</button>
+        </div>
+      </template>
+      <p v-else-if="!error">当前没有可下载的版本。</p>
+      <div class="actions"><button :disabled="busy" @click="run(()=>load())">刷新记录</button><span v-if="message && !busy && !error" role="status">{{ message }}</span></div>
+    </DialogContent></DialogPortal>
   </DialogRoot>
   <DialogRoot v-model:open="versionOpen">
     <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog wide" @close-auto-focus="e=>restoreControl(e,versionTrigger)"><DialogTitle>版本记录</DialogTitle><DialogDescription>恢复旧版本会暂停这个地址的自动更新。依赖已过期或已撤销的版本无法恢复。</DialogDescription>

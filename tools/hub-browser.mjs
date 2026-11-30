@@ -100,6 +100,24 @@ try {
   for(const id of ['openclash','stash','windows','android','linux']){
     await choose(id);await click('.config-row .copy-config');await expectCopy(id==='openclash');await idle();
   }
+  await choose('android');await click('.config-tools summary');
+  assert.equal(await js("document.querySelector('.copy-config').textContent.trim()"),'复制地址');
+  await button('使用记录','.config-tools');await until("document.querySelector('.usage-steps')?.textContent.includes('已下载')");
+  assert.equal(await js("[...document.querySelectorAll('.usage-steps dd')].map(e=>e.textContent).join('|')"),'已下载|未标记|未标记');
+  await button('标记已导入',sheet);await until("document.querySelector('.usage-dialog')?.textContent.includes('标记可用')");
+  await button('标记可用',sheet);await until("document.querySelectorAll('.usage-steps dd')[2]?.textContent==='你已确认'");
+  await key('Escape',27);await closed();await until("document.activeElement.textContent==='使用记录'");
+  await button('使用记录','.config-tools');await until("document.querySelectorAll('.usage-steps dd')[2]?.textContent==='你已确认'");
+  await win(320,600);assert(await js("document.querySelector('.usage-dialog').getBoundingClientRect().right<=innerWidth+1"));
+  await button('清除标记',sheet);await until("document.querySelectorAll('.usage-steps dd')[2]?.textContent==='未标记'");
+  await key('Escape',27);await closed();await win(1360,880);
+  await click('#new-address');await until("!!document.querySelector('.editor .advanced')");await click('.editor .advanced summary');
+  await until("document.querySelectorAll('.editor .advanced select').length===2");
+  const hops=await js("[...document.querySelector('.editor .advanced select').options].map(o=>o.value).slice(1)");
+  await select('.editor .advanced select',hops[0]);assert(await js("document.querySelector('.editor button.primary').disabled"));
+  assert(await js("document.querySelectorAll('.editor .advanced select')[1].options[1].disabled"));
+  await select('.editor .advanced label:nth-child(2) select',hops[1]);assert(!await js("document.querySelector('.editor button.primary').disabled"));
+  await key('Escape',27);await closed();
   await choose('stash');
   await click('#new-address');await until('document.activeElement.matches(".editor input")');
   assert.equal(await js("document.querySelector('.editor select').value"),'stash');
@@ -116,6 +134,8 @@ try {
   await button('撤销版本',sheet);await until("document.querySelectorAll('[role=dialog]').length===2");
   await key('Escape',27);await until("document.querySelectorAll('[role=dialog]').length===1");await key('Escape',27);await closed();
   await tab(2);
+  await click('.source-count');await until('document.querySelectorAll("details.asset").length===1');
+  await click('[data-task=list]');
   const reasonButton=(match)=>js("[...document.querySelectorAll('.issue-link')].find(e=>e.textContent.includes("+JSON.stringify(match)+")).click()");
   await reasonButton('重复');await until("document.querySelector('.issue-entries')?.textContent.includes('与第 1 项重复')");
   await key('Escape',27);await closed();await until("document.activeElement.matches('.issue-link')");
@@ -140,15 +160,15 @@ try {
   await js("[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('临时故障源')).querySelector('button.danger').click()");
   await button('移除来源',sheet);await closed();await until("!document.querySelector('.section .row')?.parentElement.textContent.includes('临时故障源')");
   await click('#new-source');await input('.editor input','临时推送源');await select('.editor select','vps');await submit();await closed();
-  await until("!!document.querySelector('aside input[readonly]')");await button('已保存，隐藏密钥','aside');
+  await until("!!document.querySelector('aside input[readonly]')");await button('收起密钥','aside');
   await js("[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('临时推送源')).querySelector('button.danger').click()");
   await button('移除来源',sheet);await closed();await idle();
   await js("[...document.querySelectorAll('.row')].find(e=>e.querySelector('strong')?.textContent==='来源 a').querySelector('.actions button:nth-child(2)').click()");
   await input('.editor input[type=password]',new URL('/a',process.env.HUB_UI_FAILED_SOURCE).href);
   await submit();await closed();await until("document.querySelector('.feedback')?.textContent.includes('已同步')");
-  await button('更换订阅地址');await until('document.activeElement.matches(".edit-source input[type=password]")');
+  await button('更换地址');await until('document.activeElement.matches(".edit-source input[type=password]")');
   await key('Escape',27);await closed();
-  await click('[data-task=nodes]');await until('document.querySelectorAll("details.asset").length===2');
+  await click('[data-task=nodes]');await select('.section select','');await until('document.querySelectorAll("details.asset").length===2');
   await input('input[type=search]','不存在此名');await until('document.querySelectorAll("details.asset").length===0');
   await button('清除筛选');await until('document.querySelectorAll("details.asset").length===2');
   await click('.section .checkbox input');await until('document.querySelectorAll("details.asset").length===0');await click('.section .checkbox input');
@@ -157,7 +177,7 @@ try {
   await tab(3);await button('添加规则');await until("document.querySelector('.section small')?.textContent==='未保存'");
   await click('[data-task=lookup]');
   const lookup = 'form:has(input[placeholder="example.com"])';
-  await input(lookup+' input','example.net');await button('查看匹配结果',lookup);
+  await input(lookup+' input','example.net');await button('查询',lookup);
   await until("document.querySelector('form [role=status]')?.textContent.includes('连接结果：通过代理')");
   await input(lookup+' input','example.org');await until("!document.querySelector('form [role=status]')");
   await click('[data-task=edit]');await button('撤回更改');await until("!document.querySelector('.section .rule')");
