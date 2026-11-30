@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>MagicHub · 配置中心</title>
+<link rel="icon" href="../brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="../brand/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="../brand/favicon-32.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到内容</a>
+<div class="shell">
+<aside>
+<a class="brand" href="#configs">
+<img src="../brand/mark.svg" width="36" height="36" alt="">
+<span>MagicHub<small>个人连接控制中枢</small>
+</span>
+</a>
+<nav aria-label="主导航">
+<button data-view="configs" class="active">配置中心</button>
+<button data-view="nodes">节点资产</button>
+<button data-view="policies">分组策略</button>
+</nav>
+<div class="sidebar-bottom">
+<p>
+<i class="dot">
+</i> 本地设计预览<small>示例数据 · 不连接实际服务</small>
+</p>
+<label class="theme-label">界面主题<select id="theme">
+<option value="system">跟随系统</option>
+<option value="light">浅色</option>
+<option value="dark">深色</option>
+</select>
+</label>
+</div>
+</aside>
+<div class="workspace">
+<main id="main" tabindex="-1">
+<section class="page-heading">
+<div>
+<h1 id="page-title">配置中心</h1>
+<p id="page-desc">选择设备配置，复制示例地址。</p>
+</div>
+<span class="prototype">只读原型</span>
+</section>
+<div class="notice">
+<span class="notice-symbol">i</span>
+<p>示例数据 · 不连接服务 · 复制地址仅用于演示</p>
+</div>
+<div id="view">
+</div>
+</main>
+<footer>
+<span>MagicHub · 示例界面</span>
+<span>设计预览 01</span>
+</footer>
+</div>
+</div>
+<dialog id="detail" aria-labelledby="detail-title">
+<h2 id="detail-title">
+</h2>
+<div id="detail-body">
+</div>
+<form method="dialog">
+<button class="button secondary">关闭详情 <kbd>Esc</kbd>
+</button>
+</form>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite">
+</div>
+<script src="app.js">
+</script>
+</body>
+</html>

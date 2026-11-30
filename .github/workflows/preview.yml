@@ -1,0 +1,22 @@
+name: Preview
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check.py
+      - run: python3 tools/preview.py build
+      - name: Verify public entry and absence of repository files
+        run: |
+          test -s dist/site/index.html && test -s dist/site/preview/index.html
+          test -s dist/site/brand/favicon.svg && test ! -e dist/site/.git
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magichub-preview-${{ github.sha }}
+          path: dist/site/
+          if-no-files-found: error
+          retention-days: 7
