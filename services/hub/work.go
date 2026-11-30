@@ -366,12 +366,12 @@ func (h *Hub) schedule(ctx context.Context) {
 		if time.Now().Before(next) {
 			continue
 		}
-		next = time.Now().Add(time.Duration(st.Settings.IntervalMinutes) * time.Minute)
 		select {
 		case h.work <- struct{}{}:
 		default:
 			continue
 		}
+		next = time.Now().Add(time.Duration(st.Settings.IntervalMinutes) * time.Minute)
 		for _, s := range st.Sources {
 			if s.Kind == "subscription" && !time.Now().Before(s.RetryAt) {
 				_ = h.syncSource(ctx, s.ID, s.Revision, nil, 0)

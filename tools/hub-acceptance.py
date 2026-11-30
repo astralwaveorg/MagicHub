@@ -192,6 +192,13 @@ rules: ['MATCH,DIRECT']
         assert b"proxy-groups" not in nodes_body and b"rules:" not in nodes_body
         assert headers["Cache-Control"] == "private, no-store"
         request(nodes_channel["URL"], raw=True, anon=True, headers={"If-None-Match": headers["ETag"]}, expected=304)
+        current = next(c for c in dashboard()["Channels"] if c["ID"] == nodes_channel["ID"])
+        assert current["Receipt"] == "downloaded"
+        receipt_path = "/api/channels/" + current["ID"] + "/receipt"
+        request(receipt_path, "POST", {"Version": current["Version"], "Stage": "used"}, expected=400)
+        for stage in ("imported", "used", "downloaded"):
+            request(receipt_path, "POST", {"Version": current["Version"], "Stage": stage})
+        request(receipt_path, "POST", {"Version": "older", "Stage": "imported"}, expected=400)
         for target in ("stash", "linux", "android", "windows"):
             c = request("/api/channels", "POST", {"Preset": target})
             body, _ = request(c["URL"], raw=True, anon=True)

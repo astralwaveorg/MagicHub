@@ -321,6 +321,48 @@ func ssURI(line string) (Proxy, bool) {
 	}
 	return Proxy{"name": name, "type": "ss", "server": server, "port": port, "cipher": cipher, "password": password}, true
 }
+
+const tlsBypassReason = "节点要求跳过 TLS 证书校验，未导入"
+
+// Providers often serialize their entire share form. Only discard settings
+// whose value is explicitly inactive for the selected transport.
+func vlessOptionIssue(q url.Values) string {
+	for _, k := range []string{"insecure", "allowInsecure", "skip-cert-verify"} {
+		if v, ok := q[k]; ok && (len(v) != 1 || (v[0] != "0" && v[0] != "false")) {
+			return tlsBypassReason
+		}
+	}
+	if v, ok := q["pcs"]; ok && (len(v) != 1 || v[0] != "") {
+		return "VLESS 使用了尚不能保留的证书参数 pcs"
+	}
+	if v, ok := q["quicSecurity"]; ok && (len(v) != 1 || (v[0] != "" && v[0] != "none") || !allowed(q.Get("type"), "tcp ws grpc") && q.Get("type") != "") {
+		return "VLESS 使用了尚不能保留的 QUIC 参数"
+	}
+	return ""
+}
+
+func rejectedURI(line string) string {
+	u, err := url.Parse(line)
+	if err != nil {
+		return "分享链接格式无效"
+	}
+	if u.Scheme == "vless" {
+		if q, e := url.ParseQuery(u.RawQuery); e == nil {
+			if reason := vlessOptionIssue(q); reason != "" {
+				return reason
+			}
+			if t := q.Get("type"); t != "" && !allowed(t, "tcp ws grpc") {
+				return "VLESS 传输类型尚不支持"
+			}
+		}
+		return "VLESS 链接参数无效或无法完整保留"
+	}
+	if !allowed(u.Scheme, "ss trojan hysteria2 hy2 vmess") {
+		return "分享链接的协议尚不支持"
+	}
+	return "分享链接中的认证或传输参数无法完整保留"
+}
+
 func uriNode(line string) (Proxy, bool) {
 	if strings.HasPrefix(line, "vmess://") {
 		return vmessURI(line)
@@ -379,6 +421,9 @@ func uriNode(line string) (Proxy, bool) {
 			}
 		}
 	case "vless":
+		if vlessOptionIssue(q) != "" {
+			return nil, false
+		}
 		m["uuid"] = u.User.Username()
 		for k, v := range q {
 			if len(v) != 1 {
@@ -420,6 +465,8 @@ func uriNode(line string) (Proxy, bool) {
 				if x != "none" {
 					return nil, false
 				}
+			case "insecure", "allowInsecure", "skip-cert-verify", "pcs", "quicSecurity":
+				// Verified as neutral before decoding.
 			case "path", "host", "serviceName", "pbk", "sid":
 			case "spx":
 				if x != "/" && x != "" {
@@ -583,7 +630,7 @@ func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
 		if m, ok := uriNode(line); ok {
 			nodes = append(nodes, m)
 		} else {
-			rej["URI 协议或连接参数未获支持"]++
+			rej[rejectedURI(line)]++
 		}
 	}
 	if len(nodes) == 0 {
@@ -651,6 +698,9 @@ func semantic(m Proxy, target string) []byte {
 		if k == "alterId" && nint(v) == 0 {
 			continue
 		}
+		if k == "sni" && target == "stash" && allowed(str(m, "type"), "vless vmess") {
+			k = "servername"
+		}
 		if k == "auth" && target == "stash" && str(m, "type") == "hysteria2" {
 			k = "password"
 		}
@@ -660,6 +710,15 @@ func semantic(m Proxy, target string) []byte {
 	return b
 }
 func exact(input, output Proxy, target string) bool {
+	if target == "stash" && output != nil {
+		for _, pair := range [][2]string{{"sni", "servername"}, {"auth", "password"}} {
+			_, a := output[pair[0]]
+			_, b := output[pair[1]]
+			if a && b {
+				return false
+			}
+		}
+	}
 	return output != nil && bytes.Equal(semantic(input, "clash"), semantic(output, target))
 }
 func convert(ctx context.Context, c Converter, source Source, b, key []byte, local bool) ([]Asset, map[string]int, error) {

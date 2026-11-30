@@ -10,7 +10,7 @@ import TaskSwitch from './TaskSwitch.vue'
 import { passwordHint, plain, policies, ruleLayers, ruleTypes, validNewPassword } from './copy'
 
 type Preset = { ID: string; Name: string; Target: string; Help: string }
-type Channel = { ID: string; Preset: string; Name: string; URL?: string; Ready: boolean; Revoked: boolean; Hold: boolean; Count?: number; Version?: string }
+type Channel = { ID: string; Preset: string; Name: string; URL?: string; Ready: boolean; Revoked: boolean; Hold: boolean; Count?: number; Version?: string; Receipt?: string }
 type Source = { ID: string; Name: string; Kind: string; Status: string; Count: number; Checked: string; RetryAt: string; Excluded?: Record<string, number> }
 type ServiceEvidence = { Status: string; ReachableAt: string; ReachableUntil: string; QualifiedAt: string; QualifiedUntil: string }
 type Point = { ID: string; Name: string; Asset: string }
@@ -134,6 +134,12 @@ async function load(reset=false) {
     settings.value={...data.value.Settings}
     rules.value=(data.value.Rules || []).map(r=>({...r}))
   }
+}
+async function recordUse(c:Channel,stage:string) {
+  await run(async()=>{await api('/api/channels/'+c.ID+'/receipt','POST',{Version:c.Version,Stage:stage});await load()},'已保存本版配置的使用记录。')
+}
+function refreshUsage(event:Event) {
+  if((event.currentTarget as HTMLDetailsElement).open && !busy.value) void run(()=>load())
 }
 async function loadEvents(target=1) {feed.value=await api<Feed>('/api/events?page='+target)}
 async function enter() {
@@ -345,8 +351,13 @@ function changePage(tab:string|number){
                 <button class="primary copy-config" :disabled="busy || (!!c && !c.URL)" @click="c ? c.URL && copyValue(c.URL,c.Ready) : issue(device.ID)"><HubIcon name="copy"/>{{ device.Target==='nodes'?'复制纯节点地址':'复制配置地址' }}</button>
                 <a v-if="c?.Ready && c.URL" class="button" :href="c.URL" download>下载 YAML</a>
               </div>
-              <details v-if="c" class="config-tools"><summary>管理地址</summary><div class="actions">
-                <span v-if="c.Ready" class="field-help">设备是否已导入：未确认</span>
+              <details v-if="c" class="config-tools" @toggle="refreshUsage"><summary>管理地址</summary><div class="actions">
+                <template v-if="c.Ready">
+                  <span class="field-help">{{ c.Receipt==='used'?'已手动确认：代理可用':c.Receipt==='imported'?'已手动确认：设备已导入':c.Receipt==='downloaded'?'本版配置已下载，设备导入未确认':'本版配置暂无下载记录' }}</span>
+                  <button v-if="c.Receipt==='downloaded'" :disabled="busy" @click="recordUse(c,'imported')">确认已在设备导入</button>
+                  <button v-if="c.Receipt==='imported' && c.Count" :disabled="busy" @click="recordUse(c,'used')">确认代理访问成功</button>
+                  <button v-if="c.Receipt==='used' || c.Receipt==='imported'" :disabled="busy" @click="recordUse(c,'downloaded')">清除设备确认</button>
+                </template>
                 <button :disabled="busy" @click="history(c)">版本记录</button>
                 <button class="danger" :disabled="busy" @click="ask('撤销地址',`撤销「${configName(c)}」后，此地址不能再下载配置或规则。设备上已导入的配置需手动删除。`,async()=>{await api('/api/channels/'+c.ID,'DELETE');await load()},'地址已撤销。')">撤销地址</button>
               </div></details>

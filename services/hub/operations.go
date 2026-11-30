@@ -13,6 +13,27 @@ import (
 )
 
 func (h *Hub) operations(m *http.ServeMux) {
+	m.HandleFunc("POST /api/channels/{id}/receipt", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Version, Stage string }
+		if !decode(w, r, &in) {
+			return
+		}
+		respond(w, h.store.change(func(st *State) error {
+			id := r.PathValue("id")
+			c, ok := st.Channels[id]
+			v := version(st, c.Version)
+			if !ok || c.Revoked || c.Version != in.Version || c.ReceiptVersion != in.Version || !versionSafe(st, c, v) {
+				return bad("请先下载当前版本，再确认设备结果")
+			}
+			if in.Stage == "used" && (len(v.Assets) == 0 || c.ReceiptStage != "imported") || in.Stage == "imported" && c.ReceiptStage != "downloaded" || !allowed(in.Stage, "used imported downloaded") {
+				return bad("请先在设备导入，再确认实际代理访问")
+			}
+			c.ReceiptStage = in.Stage
+			st.Channels[id] = c
+			event(st, "更新配置使用记录", c.Preset)
+			return nil
+		}))
+	})
 	m.HandleFunc("POST /api/nodes/{id}/receipt", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Verified bool }
 		if !decode(w, r, &in) {

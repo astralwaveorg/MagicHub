@@ -202,6 +202,9 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, agent bool) {
 				a["Digest"] = v.Digest
 				a["At"] = v.At
 				a["Count"] = len(v.Assets)
+				if c.ReceiptVersion == v.ID {
+					a["Receipt"] = c.ReceiptStage
+				}
 			}
 			channels = append(channels, a)
 		}
@@ -503,7 +506,20 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(304)
 		return
 	}
-	_, _ = w.Write(b)
+	n, err := w.Write(b)
+	if err == nil && n == len(b) && r.Method == http.MethodGet && name == "" && c.ReceiptVersion != v.ID {
+		// Record a served body, never a HEAD, a 304, a rule fetch or a device import.
+		if err := h.store.change(func(st *State) error {
+			cur, ok := st.Channels[id]
+			if ok && !cur.Revoked && cur.Version == v.ID && cur.ReceiptVersion != v.ID {
+				cur.ReceiptVersion, cur.ReceiptStage = v.ID, "downloaded"
+				st.Channels[id] = cur
+			}
+			return nil
+		}); err != nil {
+			log.Print("configuration download receipt could not be saved")
+		}
+	}
 }
 func (h *Hub) routes() http.Handler {
 	m := http.NewServeMux()

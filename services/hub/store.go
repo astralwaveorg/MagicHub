@@ -72,6 +72,7 @@ type RuleSet struct {
 	Payload                                []string
 }
 type Channel struct {
+	ReceiptVersion, ReceiptStage          string
 	ID, Preset, Name, Version             string
 	Revoked, Hold                         bool
 	Group, Strategy, Display, Entry, Exit string
