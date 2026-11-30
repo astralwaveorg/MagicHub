@@ -9,7 +9,7 @@ services:
     depends_on: [omnisub]
 
   omnisub:
-    image: ghcr.io/astralwaveorg/omnisub:v1.12.1@sha256:42edf5d85c3bf25e6812cdbfe836a742810e5277db5ad9d09c3dde4ca5a71c71
+    image: ghcr.io/bevelic/omnisub:v1.12.1@sha256:42edf5d85c3bf25e6812cdbfe836a742810e5277db5ad9d09c3dde4ca5a71c71
     environment:
       SUBCONVERTER_LOG_LEVEL: error
     logging:

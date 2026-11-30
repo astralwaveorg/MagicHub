@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -40,7 +41,9 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 	}
 	var nodes []Asset
 	var excluded importIssues
-	if e == nil {
+	snapshot := digest(append([]byte("ingest-v2:"+h.converter.Revision+":"), b...))
+	unchanged := e == nil && s.Count > 0 && s.Status == "已同步" && s.Snapshot == snapshot
+	if e == nil && !unchanged {
 		nodes, excluded, e = convert(ctx, h.converter, s, b, h.store.key, h.local)
 	}
 	cause := e
@@ -50,14 +53,22 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 			return bad("来源已改变或推送序号过期")
 		}
 		current.Checked = time.Now().UTC()
+		if unchanged {
+			current.Checked = time.Now().UTC()
+			if seq > 0 {
+				current.Sequence = seq
+			}
+			st.Sources[id] = current
+			return nil
+		}
 		total := len(nodes)
 		for _, a := range st.Assets {
 			if a.Source != id {
 				total++
 			}
 		}
-		if cause == nil && total > 360 {
-			cause = errors.New("节点池达到 360 个上限")
+		if cause == nil && total > maxPoolAssets {
+			cause = fmt.Errorf("节点池超过 %d 个，未替换上次结果", maxPoolAssets)
 		}
 		current.Excluded = excluded.counts()
 		current.Issues = excluded
@@ -92,6 +103,7 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 					}
 				}
 			}
+			current.Snapshot = snapshot
 			current.Status = "已同步"
 			current.RetryAt = time.Time{}
 			if current.FailureCount > 0 {
@@ -125,7 +137,7 @@ func (h *Hub) probe(ctx context.Context, a Asset, target string, testService boo
 	}
 	p := cloneProxy(a.Mihomo)
 	p["server"] = ips[0].String()
-	if allowed(a.Protocol, "trojan hysteria2") && str(p, "sni") == "" {
+	if allowed(a.Protocol, "trojan hysteria2 anytls") && str(p, "sni") == "" {
 		p["sni"] = host
 	}
 	if allowed(a.Protocol, "vless vmess") && p["tls"] == true && str(p, "servername") == "" {
@@ -168,6 +180,7 @@ func (h *Hub) probe(ctx context.Context, a Asset, target string, testService boo
 	procctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(procctx, h.engine, "-d", dir, "-f", path)
+	cmd.Env = append(os.Environ(), "GOMAXPROCS=2")
 	if e = cmd.Start(); e != nil {
 		return observation{}, errors.New("Mihomo 无法启动"), true
 	}
@@ -251,90 +264,143 @@ func serviceReach(ctx context.Context, proxy *url.URL) bool {
 	return r.StatusCode == 200 && strings.HasPrefix(r.Header.Get("Content-Type"), "text/html")
 }
 
-func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) error {
-	st, e := h.store.read()
-	if e != nil {
-		return e
+// Automatic jobs drain all due work across bounded batches. A failed node
+// gets two early retries, then cools down so it cannot occupy the queue.
+func probeWait(e Evidence, interval time.Duration) time.Duration {
+	if e.Status == "探测器或共同目标异常；保留未过期证据" {
+		return max(5*time.Minute, min(interval, 30*time.Minute))
 	}
-	var as []Asset
+	if e.Failures == 1 || e.Failures == 2 {
+		return 5 * time.Minute
+	}
+	if e.Failures >= 3 {
+		return max(interval, time.Hour*time.Duration(1<<min(e.Failures-3, 4)))
+	}
+	return interval
+}
+func probeCandidates(st *State, source, id string, budget int, auto bool, now time.Time) []Asset {
+	var normal, retries []Asset
 	for _, a := range st.Assets {
-		if source != "" && a.Source != source || id != "" && a.ID != id {
+		if source != "" && a.Source != source || id != "" && a.ID != id || a.Protocol == "wireguard" {
 			continue
 		}
-		// WireGuard access-role material stays segregated; no internet test implies no proxy eligibility.
-		if a.Protocol == "wireguard" {
+		wait := 5 * time.Minute
+		if auto {
+			wait = probeWait(a.Evidence, time.Duration(st.Settings.IntervalMinutes)*time.Minute)
+		}
+		if id == "" && now.Sub(a.Evidence.Checked) < wait {
 			continue
 		}
-		if id == "" && time.Since(a.Evidence.Checked) < 5*time.Minute {
-			continue
+		if auto && a.Evidence.Failures > 0 && a.Evidence.Failures < 3 {
+			retries = append(retries, a)
+		} else {
+			normal = append(normal, a)
 		}
-		as = append(as, a)
 	}
-	sort.Slice(as, func(i, j int) bool {
-		if as[i].Evidence.Checked.Equal(as[j].Evidence.Checked) {
-			return as[i].ID < as[j].ID
-		}
-		return as[i].Evidence.Checked.Before(as[j].Evidence.Checked)
-	})
+	for _, list := range [][]Asset{normal, retries} {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Evidence.Checked.Equal(list[j].Evidence.Checked) {
+				return list[i].ID < list[j].ID
+			}
+			return list[i].Evidence.Checked.Before(list[j].Evidence.Checked)
+		})
+	}
+	n := min(len(retries), max(1, budget/4))
+	out := append([]Asset{}, retries[:n]...)
+	out = append(out, normal[:min(len(normal), budget-len(out))]...)
+	return append(out, retries[n:n+min(len(retries)-n, budget-len(out))]...)
+}
+func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) error {
+	return h.runProbeBatch(ctx, source, id, budget, false)
+}
+func (h *Hub) runProbeBatch(ctx context.Context, source, id string, budget int, automatic bool) error {
+	st, err := h.store.read()
+	if err != nil {
+		return err
+	}
+	as := probeCandidates(st, source, id, budget, automatic, time.Now())
 	if len(as) == 0 {
 		return bad("当前范围没有待测节点")
 	}
-	as = as[:min(budget, len(as))]
 	cctx, cc := context.WithTimeout(ctx, 8*time.Second)
 	_, direct := probeHTTP(cctx, h.probeURL, nil)
 	cc()
 	results := map[string]Evidence{}
 	degraded := false
+	var mu sync.Mutex
+	var workers sync.WaitGroup
+	jobs := make(chan Asset, len(as))
 	for _, a := range as {
-		pctx, pc := context.WithTimeout(ctx, 11*time.Second)
-		obs, err, engineError := h.probe(pctx, a, h.probeURL, st.Settings.ServiceProbe)
-		pc()
-		e := a.Evidence
-		now := time.Now().UTC()
-		e.Checked = now
-		e.LastFailure = ""
-		if err != nil {
-			switch err.Error() {
-			case "DNS 查询失败", "目标包含非公网地址", "测试端点无有效响应", "测试端点返回无法验证", "Mihomo 无法启动", "Mihomo 未就绪或不接纳该节点":
-				e.LastFailure = err.Error()
-			default:
-				e.LastFailure = "这次测试未完成"
-			}
-		}
-		switch {
-		case err == nil:
-			e.Status = "基础可达"
-			e.Failures = 0
-			e.ExitRegion = obs.Region
-			e.ExitFamily = "IPv4"
-			if addr, parseErr := netip.ParseAddr(obs.IP); parseErr == nil && addr.Is6() {
-				e.ExitFamily = "IPv6"
-			}
-			e.ExitKey = h.store.exitKey(obs.IP)
-			e.Until = now.Add(36 * time.Hour)
-			if obs.Service != "" {
-				e.Service.Status = obs.Service
-				e.Service.ReachableAt = now
-				if obs.Service == "HTTPS 首页可达" {
-					e.Service.ReachableUntil = now.Add(36 * time.Hour)
-				} else {
-					e.Service.ReachableUntil = time.Time{}
+		jobs <- a
+	}
+	close(jobs)
+	for range min(2, len(as)) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for a := range jobs {
+				if ctx.Err() != nil {
+					return
 				}
+				pctx, pc := context.WithTimeout(ctx, 11*time.Second)
+				obs, err, engineError := h.probe(pctx, a, h.probeURL, st.Settings.ServiceProbe)
+				pc()
+				e := a.Evidence
+				now := time.Now().UTC()
+				e.Checked = now
+				e.LastFailure = ""
+				if err != nil {
+					switch err.Error() {
+					case "DNS 查询失败", "目标包含非公网地址", "测试端点无有效响应", "测试端点返回无法验证", "Mihomo 无法启动", "Mihomo 未就绪或不接纳该节点":
+						e.LastFailure = err.Error()
+					default:
+						e.LastFailure = "这次测试未完成"
+					}
+				}
+				switch {
+				case err == nil:
+					e.Status = "基础可达"
+					e.Failures = 0
+					e.ExitRegion = obs.Region
+					e.ExitFamily = "IPv4"
+					if addr, parseErr := netip.ParseAddr(obs.IP); parseErr == nil && addr.Is6() {
+						e.ExitFamily = "IPv6"
+					}
+					e.ExitKey = h.store.exitKey(obs.IP)
+					e.Until = now.Add(36 * time.Hour)
+					if obs.Service != "" {
+						e.Service.Status = obs.Service
+						e.Service.ReachableAt = now
+						if obs.Service == "HTTPS 首页可达" {
+							e.Service.ReachableUntil = now.Add(36 * time.Hour)
+						} else {
+							e.Service.ReachableUntil = time.Time{}
+						}
+					}
+				case engineError || direct != nil:
+					mu.Lock()
+					degraded = true
+					mu.Unlock()
+					e.Status = "探测器或共同目标异常；保留未过期证据"
+				default:
+					if time.Since(a.Evidence.Checked) >= 5*time.Minute {
+						e.Failures++
+					}
+					e.Status = "连接复测待确认"
+					if e.Failures >= 3 {
+						e.Until = time.Time{}
+						e.Status = "连续连接失败"
+					}
+				}
+				mu.Lock()
+				results[a.ID] = e
+				mu.Unlock()
 			}
-		case engineError || direct != nil:
-			degraded = true
-			e.Status = "探测器或共同目标异常；保留未过期证据"
-		default:
-			if time.Since(a.Evidence.Checked) >= 5*time.Minute {
-				e.Failures++
-			}
-			e.Status = "连接复测待确认"
-			if e.Failures >= 3 {
-				e.Until = time.Time{}
-				e.Status = "连续连接失败"
-			}
-		}
-		results[a.ID] = e
+		}()
+	}
+	workers.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	return h.store.change(func(st *State) error {
 		for _, a := range as {
@@ -369,6 +435,9 @@ func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) err
 func sourceDue(s Source, now time.Time, interval time.Duration) bool {
 	if s.Kind != "subscription" {
 		return false
+	}
+	if s.Status == "来源超过 120 节点，需拆分" || s.Status == "节点池达到 360 个上限" || s.Status == "来源超过输入上限" {
+		return true
 	}
 	if !s.RetryAt.IsZero() {
 		return !now.Before(s.RetryAt)
@@ -407,8 +476,8 @@ func (h *Hub) schedule(ctx context.Context) {
 				break
 			}
 		}
-		if !now.Before(nextProbe) && ctx.Err() == nil {
-			err := h.probeBatch(ctx, st.Settings.ProbeSource, "", st.Settings.Budget)
+		if (!st.Settings.LimitPerInterval || !now.Before(nextProbe)) && ctx.Err() == nil {
+			err := h.runProbeBatch(ctx, st.Settings.ProbeSource, "", st.Settings.Budget, true)
 			// An empty installation has not spent any probe budget. Check again
 			// on the next tick after its first source arrives.
 			if err == nil {

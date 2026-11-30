@@ -55,6 +55,7 @@ type Source struct {
 	Input        string
 	Revision     string
 	Status       string
+	Snapshot     string `json:",omitempty"`
 	FailureCount int
 	Checked      time.Time
 	RetryAt      time.Time
@@ -95,7 +96,7 @@ type Event struct {
 type Settings struct {
 	IntervalMinutes, Budget                 int
 	GroupSource, GroupProtocol, ProbeSource string
-	ServiceProbe                            bool
+	ServiceProbe, LimitPerInterval          bool
 }
 type State struct {
 	Incidents      map[string]Incident

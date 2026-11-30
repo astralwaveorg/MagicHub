@@ -24,16 +24,31 @@ import (
 )
 
 const bodyLimit = 2 << 20
-const maxNodes = 120
+
+// Bound memory independently from the eight-node request size of private OmniSub.
+const maxSourceEntries = 4096
+const maxPoolAssets = 8192
+
+func sourceSizeError() error {
+	return fmt.Errorf("单个订阅超过 %d 条，未替换上次结果", maxSourceEntries)
+}
+
+// yaml.v3 uses the named map type of its parent when decoding nested maps.
+// Decode the document into ordinary maps so nested transport options have
+// the same representation as URI input and assets reloaded from JSON.
+type proxyDocument struct {
+	Proxies []map[string]any `yaml:"proxies"`
+}
 
 var hostname = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
 var uuid = regexp.MustCompile(`^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$`)
 var protocolFields = map[string]string{
-	"ss":        "cipher password",
+	"ss":        "cipher password ip-version",
 	"trojan":    "password sni alpn network ws-opts grpc-opts",
 	"vless":     "uuid tls servername network ws-opts grpc-opts reality-opts client-fingerprint flow alpn packet-encoding",
 	"vmess":     "uuid alterId cipher tls servername network ws-opts grpc-opts client-fingerprint alpn",
-	"hysteria2": "password sni alpn obfs obfs-password",
+	"hysteria2": "password sni alpn obfs obfs-password up down fingerprint",
+	"anytls":    "password sni alpn client-fingerprint fingerprint",
 	"wireguard": "ip ipv6 private-key public-key pre-shared-key reserved mtu allowed-ips",
 }
 var ssCiphers = map[string]bool{
@@ -175,6 +190,9 @@ func nodeReason(m Proxy, local bool) string {
 	if ip, e := netip.ParseAddr(host); e == nil && !public(ip) && !(local && ip.IsLoopback()) {
 		return "服务器使用非公网地址"
 	}
+	if v, ok := m["skip-cert-verify"]; ok && v != false {
+		return "不接纳关闭 TLS 验证的节点"
+	}
 	for k, v := range m {
 		if !allowed(k, "name type server port udp tfo skip-cert-verify "+keys) {
 			return "包含尚未支持的连接字段"
@@ -187,6 +205,12 @@ func nodeReason(m Proxy, local bool) string {
 		case "skip-cert-verify":
 			if v != false {
 				return "不接纳关闭 TLS 验证的节点"
+			}
+		case "up", "down":
+			if nint(v) <= 0 {
+				if val, ok := v.(string); !ok || !safeText(val, 32) {
+					return "带宽设置无效"
+				}
 			}
 		case "port", "alterId", "mtu":
 			if nint(v) == 0 && !(k == "alterId" && fmt.Sprint(v) == "0") {
@@ -223,7 +247,7 @@ func nodeReason(m Proxy, local bool) string {
 			}
 		}
 	}
-	if allowed(proto, "ss trojan hysteria2") && str(m, "password") == "" {
+	if allowed(proto, "ss trojan hysteria2 anytls") && str(m, "password") == "" {
 		return "缺少认证密码"
 	}
 	if proto == "ss" && !ssCiphers[str(m, "cipher")] {
@@ -245,10 +269,16 @@ func validTransport(k string, v any) bool {
 	if !ok || len(m) > 8 {
 		return false
 	}
-	choices := map[string]string{"ws-opts": "path headers", "grpc-opts": "grpc-service-name", "reality-opts": "public-key short-id"}
+	choices := map[string]string{"ws-opts": "path headers", "grpc-opts": "grpc-service-name", "reality-opts": "public-key short-id support-x25519mlkem768"}
 	for key, v := range m {
 		if !allowed(key, choices[k]) {
 			return false
+		}
+		if key == "support-x25519mlkem768" {
+			if _, ok := v.(bool); !ok {
+				return false
+			}
+			continue
 		}
 		if key == "headers" {
 			h, ok := v.(map[string]any)
@@ -609,12 +639,10 @@ type sourceEntry struct {
 
 func splitNodes(b []byte) ([]sourceEntry, importIssues, error) {
 	rej := importIssues{}
-	var doc struct {
-		Proxies []Proxy `yaml:"proxies"`
-	}
+	var doc proxyDocument
 	if yaml.Unmarshal(b, &doc) == nil && len(doc.Proxies) > 0 {
-		if len(doc.Proxies) > maxNodes {
-			return nil, nil, errors.New("来源超过 120 节点，需拆分")
+		if len(doc.Proxies) > maxSourceEntries {
+			return nil, nil, sourceSizeError()
 		}
 		entries := make([]sourceEntry, 0, len(doc.Proxies))
 		for i, m := range doc.Proxies {
@@ -632,16 +660,15 @@ func splitNodes(b []byte) ([]sourceEntry, importIssues, error) {
 	}
 	var nodes []sourceEntry
 	pos := 0
-	lines := strings.Split(s, "\n")
-	if len(lines) > maxNodes+16 {
-		return nil, nil, errors.New("来源超过输入上限")
-	}
-	for _, line := range lines {
+	for line := range strings.SplitSeq(s, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		pos++
+		if pos > maxSourceEntries {
+			return nil, nil, sourceSizeError()
+		}
 		if m, ok := uriNode(line); ok {
 			nodes = append(nodes, sourceEntry{m, proxyIssue(pos, m)})
 		} else {
@@ -664,6 +691,8 @@ func splitNodes(b []byte) ([]sourceEntry, importIssues, error) {
 
 type Converter struct{ Base, Revision string }
 
+var conversionClient = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 func (c Converter) render(ctx context.Context, nodes []Proxy, target string) (map[string]Proxy, error) {
 	b, err := yaml.Marshal(map[string]any{"proxies": nodes})
 	if err != nil {
@@ -677,22 +706,27 @@ func (c Converter) render(ctx context.Context, nodes []Proxy, target string) (ma
 	if err != nil {
 		return nil, errors.New("转换器地址无效")
 	}
-	cl := http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	rsp, err := cl.Do(req)
+	rsp, err := conversionClient.Do(req)
 	if err != nil {
 		return nil, errors.New("OmniSub 连接失败")
 	}
 	defer rsp.Body.Close()
 	if rsp.StatusCode != 200 {
+		// v1.12.1 explicitly reports that *none* of these entries can be
+		// represented. Other 400s (e.g. a broken template) remain fatal.
+		if rsp.StatusCode == http.StatusBadRequest {
+			msg, _ := io.ReadAll(io.LimitReader(rsp.Body, 512))
+			if strings.HasPrefix(string(msg), "Invalid request: none of the parsed proxy nodes can be represented by the selected output target.") {
+				return map[string]Proxy{}, nil
+			}
+		}
 		return nil, fmt.Errorf("OmniSub HTTP %d", rsp.StatusCode)
 	}
 	out, err := io.ReadAll(io.LimitReader(rsp.Body, bodyLimit+1))
 	if err != nil || len(out) > bodyLimit {
 		return nil, errors.New("OmniSub 响应超限")
 	}
-	var p struct {
-		Proxies []Proxy `yaml:"proxies"`
-	}
+	var p proxyDocument
 	if yaml.Unmarshal(out, &p) != nil {
 		return nil, errors.New("OmniSub 响应不是节点列表")
 	}

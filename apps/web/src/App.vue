@@ -18,7 +18,7 @@ type Point = { ID: string; Name: string; Asset: string }
 type Node = { WireGuardReason: string; Points: { Point: string; Region: string; Reachable: boolean; At: string }[]; Reused?: { Source: string; At: string; Until: string }; ID: string; Source: string; Name: string; Protocol: string; Reason: string; StashReason: string; ObservedBy: string; Evidence: { Status: string; Checked: string; Until: string; ExitRegion: string; ExitFamily:string; LastFailure:string; Service: ServiceEvidence } }
 type Rule = { Kind: string; Value: string; Policy: string }
 type Ruleset = { ID: string; Name: string; SHA256: string; License: string; Policy: string }
-type Settings = { IntervalMinutes: number; Budget: number; GroupSource: string; GroupProtocol: string; ProbeSource:string; ServiceProbe: boolean }
+type Settings = { IntervalMinutes: number; Budget: number; GroupSource: string; GroupProtocol: string; ProbeSource:string; LimitPerInterval?:boolean; ServiceProbe: boolean }
 type Version = { ID: string; At: string; Digest: string; Revoked: boolean; Safe: boolean; Active: boolean }
 type Incident = {Kind:'sync'|'probe'|'delivery';Active:boolean;Count:number;Since:string;Changed:string}
 const incidentNames = {sync:'来源同步失败',probe:'节点测试暂时异常',delivery:'配置没有可用节点'}
@@ -103,6 +103,16 @@ const themeAction=computed(()=>theme.value==='dark'?'切换到浅色模式':'切
 const visibleNodes = computed(() => {
   const query = search.value.trim().toLowerCase()
   return nodes.value.filter(n => (!probeScope.value || n.Source===probeScope.value) && (!excludedOnly.value || !!n.Reason) && (n.Name+' '+n.Protocol+' '+n.Evidence.ExitRegion).toLowerCase().includes(query))
+})
+const nodePage=ref(1), nodePageSize=25
+const nodePages=computed(()=>Math.max(1,Math.ceil(visibleNodes.value.length/nodePageSize)))
+const pageNodes=computed(()=>visibleNodes.value.slice((nodePage.value-1)*nodePageSize,nodePage.value*nodePageSize))
+watch([search,probeScope,excludedOnly],()=>{nodePage.value=1})
+watch(nodePages,n=>{nodePage.value=Math.min(nodePage.value,n)})
+const sourceCounts=computed(()=>{
+ const counts:Record<string,{ready:number;untested:number}>={}
+ for(const n of nodes.value){const c=counts[n.Source] ||= {ready:0,untested:0};if(!n.Reason)c.ready++;if(n.Protocol!=='wireguard' && n.Evidence.Checked.startsWith('0001'))c.untested++}
+ return counts
 })
 function toggleTheme() {
   theme.value=theme.value==='dark'?'light':'dark'
@@ -400,7 +410,7 @@ function changePage(tab:string|number){
         <div v-if="sourceView==='list'" class="panel">
           <div class="heading"><h2>我的来源 <small>{{ sources.length }}</small></h2><button class="plain" :disabled="busy" @click="run(()=>load(),'已刷新来源列表。')">刷新</button></div><p v-if="!sources.length">暂无来源。</p>
           <div v-for="s in sources" :key="s.ID" class="row">
-            <div><strong>{{ s.Name }}</strong><p>{{ kinds[s.Kind] }} · <button v-if="s.Count" class="link source-count" :aria-label="s.Name+'：查看 '+s.Count+' 个节点'" @click="showSourceNodes(s.ID)">{{ s.Count }} 个节点</button><template v-else>尚无节点</template></p><p v-if="s.RetryAt.startsWith('0001')">{{ plain(s.Status) }}</p><SourceIssueDialog v-else failure :source="s.Name" :kind="s.Kind" :reason="s.Status" :count="s.Count" :checked="date(s.Checked)" :retry="date(s.RetryAt)"/><p v-if="!s.Checked.startsWith('0001')">最近同步：{{ date(s.Checked) }}<template v-if="!s.RetryAt.startsWith('0001') && s.Kind==='subscription'"> · 下次重试不早于 {{ date(s.RetryAt) }}</template></p>
+            <div><strong>{{ s.Name }}</strong><p>{{ kinds[s.Kind] }} · <button v-if="s.Count" class="link source-count" :aria-label="s.Name+'：查看 '+s.Count+' 个节点'" @click="showSourceNodes(s.ID)">{{ s.Count }} 个节点</button><template v-else>尚无节点</template><template v-if="s.Count && s.Kind!=='wireguard'"> · {{ sourceCounts[s.ID]?.ready || 0 }} 个可用 · {{ sourceCounts[s.ID]?.untested || 0 }} 个待测</template></p><p v-if="s.RetryAt.startsWith('0001')">{{ plain(s.Status) }}</p><SourceIssueDialog v-else failure :source="s.Name" :kind="s.Kind" :reason="s.Status" :count="s.Count" :checked="date(s.Checked)" :retry="date(s.RetryAt)"/><p v-if="!s.Checked.startsWith('0001')">最近同步：{{ date(s.Checked) }}<template v-if="!s.RetryAt.startsWith('0001') && s.Kind==='subscription'"> · 下次重试不早于 {{ date(s.RetryAt) }}</template></p>
               <div v-if="s.Excluded" class="issue-links"><SourceIssueDialog v-for="(n,reason) in s.Excluded" :key="reason" :source="s.Name" :kind="s.Kind" :reason="reason" :count="n" :items="s.Issues?.[reason]" :checked="date(s.Checked)"/></div>
             </div>
             <div class="actions"><button v-if="s.Kind!=='vps'" :disabled="busy" @click="sync(s.ID)">立即同步</button><button v-if="s.Kind!=='vps'" :disabled="busy" @click="editSource(s.ID,$event)">{{ s.Kind==='subscription' ? '更换地址' : '编辑节点' }}</button>
@@ -418,7 +428,7 @@ function changePage(tab:string|number){
           <label class="checkbox"><input v-model="excludedOnly" type="checkbox">只看未入组节点</label>
           <p class="field-help">每次最多测试所选来源的 {{ data?.Settings.Budget ?? 20 }} 个节点。搜索和筛选不会改变测试范围。</p>
           <p v-if="!visibleNodes.length">{{ nodes.length ? '没有匹配的节点。' : '同步来源后，这里会显示节点。' }} <button v-if="search || excludedOnly || probeScope" class="link" @click="search='';excludedOnly=false;probeScope=''">清除筛选</button></p>
-          <details v-for="n in visibleNodes" :key="n.ID" class="asset">
+          <details v-for="n in pageNodes" :key="n.ID" class="asset">
             <summary><strong>{{ n.Name }}</strong><span>{{ n.Protocol }} · {{ n.Reason ? plain(n.Reason) : '已加入代理组' }}</span></summary>
             <p>来源：{{ sourceName(n.Source) }} · 编号：{{ n.ID.slice(0,6) }}</p>
             <p v-if="n.Protocol!=='wireguard'">{{ plain(n.Evidence.Status || '未测试') }} · 出口地区：{{ n.Evidence.ExitRegion || '未知' }}{{ n.Evidence.ExitFamily ? '（'+n.Evidence.ExitFamily+'）' : '' }}<template v-if="!n.Evidence.Checked.startsWith('0001')"> · {{ date(n.Evidence.Checked) }} 测试</template><template v-if="!n.Evidence.Until.startsWith('0001')"> · 有效至 {{ date(n.Evidence.Until) }}</template></p>
@@ -436,6 +446,7 @@ function changePage(tab:string|number){
               <button v-if="!n.WireGuardReason" :disabled="busy" @click="exportTunnel(n.ID)">下载隧道配置</button></template>
             <button v-if="n.Protocol!=='wireguard'" :disabled="busy" @click="probe(n.ID)">测试此节点</button>
           </details>
+          <nav v-if="nodePages>1" class="actions" aria-label="节点分页"><button :disabled="nodePage===1" @click="nodePage--">上一页</button><span role="status">第 {{ nodePage }} / {{ nodePages }} 页 · {{ visibleNodes.length }} 个节点</span><button :disabled="nodePage===nodePages" @click="nodePage++">下一页</button></nav>
         </div>
       </TabsContent>
 
@@ -447,12 +458,13 @@ function changePage(tab:string|number){
           <div class="fields"><label>允许的来源<select v-model="settings.GroupSource"><option value="">所有来源</option><option v-if="settings.GroupSource && !sources.some(s=>s.ID===settings.GroupSource)" :value="settings.GroupSource">原来源已移除（不再入组）</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <label>允许的协议<select v-model="settings.GroupProtocol"><option value="">所有协议</option><option v-for="p in ['ss','trojan','vless','vmess','hysteria2']" :key="p">{{ p }}</option></select></label>
             <label>自动测试的来源<select v-model="settings.ProbeSource"><option value="">所有来源</option><option v-if="settings.ProbeSource && !sources.some(s=>s.ID===settings.ProbeSource)" :value="settings.ProbeSource">原来源已移除（暂停测试）</option><option v-for="s in sources.filter(s=>s.Kind!=='wireguard')" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
-            <label>测试间隔（分钟）<input v-model.number="settings.IntervalMinutes" type="number" min="5" max="1440" required></label>
-            <label>每轮节点上限<input v-model.number="settings.Budget" type="number" min="1" max="30" required></label>
+            <label>常规复测间隔（分钟）<input v-model.number="settings.IntervalMinutes" type="number" min="5" max="1440" required></label>
+            <label>每批最多测试<input v-model.number="settings.Budget" type="number" min="1" max="30" required></label>
           </div>
           <label class="checkbox"><input v-model="settings.ServiceProbe" type="checkbox" aria-describedby="service-help">测试 Wikipedia 首页</label>
           <p id="service-help" class="field-help">每个节点多测一次 Wikipedia。要让规则使用「设备已验证」的节点，还需在设备上打开 Wikipedia，再回来标记。</p>
-          <p class="field-help">共 {{ scheduledCount }} 个节点，每轮最多测试 {{ Math.min(scheduledCount,Math.max(0,settings.Budget || 0)) }} 个。优先测试未测或最久未测的节点。</p>
+          <label class="checkbox"><input type="checkbox" v-model="settings.LimitPerInterval">每个间隔只测一批（节省流量）</label>
+          <p class="field-help">共 {{ scheduledCount }} 个节点，每轮最多测试 {{ Math.min(scheduledCount,Math.max(0,settings.Budget || 0)) }} 个。{{ settings.LimitPerInterval ? '测完一批后等待下个间隔。' : '新节点自动分批测完；连接失败会复测。' }}</p>
           <div class="actions"><button class="primary" :disabled="busy || !dirtySettings">保存设置</button><template v-if="dirtySettings"><button type="button" :disabled="busy" @click="resetSettings">撤回更改</button><small>未保存</small></template></div>
         </form>
         <form v-if="rulesView==='edit'" class="panel stack" @submit.prevent="saveRules">

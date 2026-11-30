@@ -14,11 +14,11 @@ MagicHub 管理自己的订阅、探测节点并向设备分发配置。家庭 O
 需要 Go 1.25+、Node.js 22（至少 22.12）、Docker 和 Mihomo。本机使用私有 OmniSub；以下命令不会读取 P0 预览数据。
 
 ```sh
-git clone git@github.com:astralwaveorg/MagicHub.git
+git clone git@github.com:bevelic/MagicHub.git
 cd MagicHub
 docker run -d --name magichub-dev-omnisub --log-driver none \
   -p 127.0.0.1:42550:25500 -e SUBCONVERTER_LOG_LEVEL=error \
-  ghcr.io/astralwaveorg/omnisub:v1.12.1@sha256:42edf5d85c3bf25e6812cdbfe836a742810e5277db5ad9d09c3dde4ca5a71c71
+  ghcr.io/bevelic/omnisub:v1.12.1@sha256:42edf5d85c3bf25e6812cdbfe836a742810e5277db5ad9d09c3dde4ca5a71c71
 (cd apps/web && npm ci && npm run build)
 mkdir -p .local
 (cd services/hub && go build -trimpath -ldflags="-X main.buildRevision=$(git rev-parse HEAD)" -o ../../.local/hub .)

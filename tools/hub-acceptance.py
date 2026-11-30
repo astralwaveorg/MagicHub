@@ -309,6 +309,17 @@ proxies:
         if os.getenv("HUB_WG_LIVE") == "1":
             from wg_acceptance import verify
             verify(request, dashboard)
+        # One source must survive both former limits and preserve a late entry.
+        bulk_body="proxies:\n"+"".join(f"  - {{name: row-{i}, type: ss, server: bulk.example, port: {12000+i}, cipher: aes-128-gcm, password: fixture-only}}\n" for i in range(512))
+        bulk=request("/api/sources","POST",{"Name":"bulk","Kind":"manual","Input":bulk_body},expected=201)["ID"]
+        for _ in range(2):
+            request("/api/sources/"+bulk+"/sync","POST")
+            rows=[n for n in dashboard()["Nodes"] if n["Source"]==bulk]
+            assert len(rows)==512 and any(n["Name"]=="row-511" for n in rows)
+        request("/api/sources/"+bulk,"PATCH",{"Input":"proxies: []"})
+        request("/api/sources/"+bulk+"/sync","POST",expected=422)
+        assert len([n for n in dashboard()["Nodes"] if n["Source"]==bulk])==512
+        request("/api/sources/"+bulk,"DELETE")
         snapshot = work / "backup.sqlite"
         subprocess.run([BINARY, "backup", snapshot], env=env, check=True)
         request(f"/api/channels/{stash['ID']}", "DELETE")

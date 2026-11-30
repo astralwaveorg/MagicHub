@@ -24,7 +24,7 @@ RUN set -eu; case "$(dpkg --print-architecture)" in \
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 ARG REVISION
-LABEL org.opencontainers.image.source="https://github.com/astralwaveorg/MagicHub" org.opencontainers.image.revision="$REVISION"
+LABEL org.opencontainers.image.source="https://github.com/bevelic/MagicHub" org.opencontainers.image.revision="$REVISION"
 COPY --from=hub /hub /usr/local/bin/hub
 COPY --from=web /src/apps/web/dist /web
 COPY --from=engine /mihomo /usr/local/bin/mihomo
