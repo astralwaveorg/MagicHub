@@ -183,7 +183,8 @@ rules: ['MATCH,DIRECT']
         assert len(dashboard()["Nodes"]) == 2
         if os.getenv("HUB_BROWSER")=="1":
             subprocess.run(["node", str(ROOT / "tools/hub-browser.mjs")], check=True,
-                           env={**os.environ, "HUB_UI_ORIGIN": origin, "HUB_UI_PASSWORD": PASSWORD})
+                           env={**os.environ, "HUB_UI_ORIGIN": origin, "HUB_UI_PASSWORD": PASSWORD,
+                                "HUB_UI_FAILED_SOURCE": fixture_origin + "/b"})
         nodes_channel = request("/api/channels", "POST", {"Preset": "openclash"})
         assert request("/api/channels", "POST", {"Preset": "openclash"})["URL"] == nodes_channel["URL"]
         nodes_body, headers = request(nodes_channel["URL"], raw=True, anon=True)

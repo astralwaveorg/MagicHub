@@ -11,6 +11,7 @@
 | 来源怎么接入？OmniSub 怎样改？什么算有效证据？ | [节点与 OmniSub 契约](nodes-and-omnisub.md) |
 | 节点组、策略组与三层规则如何协作？五类设备怎样使用？ | [规则、分发与恢复](routing-and-delivery.md) |
 | 品牌、主题、响应式、状态与提示怎么保持一致？ | [设计系统与交互](design.md) |
+| 正式站重构解决了什么？ | [交互审计](ui-audit.md)、[优化计划](ui-plan.md)、[重构验收](ui-verification.md) |
 | 从用户角度如何复制、筛选、查看证据？ | [使用指南](user-guide.md) |
 | 本地启动、检查、复测及提交约定？ | [开发与测试](development.md) |
 | 如何打测试包、在测试机查看、出了问题怎样回退？ | [部署与恢复](deployment.md) |

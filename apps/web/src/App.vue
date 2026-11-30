@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, watch, ref } from 'vue'
 import {
   DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription, DialogClose,
   TabsRoot, TabsList, TabsTrigger, TabsContent,
 } from 'reka-ui'
+import HubIcon from './HubIcon.vue'
+import EditSheet from './EditSheet.vue'
+import TaskSwitch from './TaskSwitch.vue'
 import { passwordHint, plain, policies, ruleLayers, ruleTypes, validNewPassword } from './copy'
 
 type Preset = { ID: string; Name: string; Target: string; Help: string }
@@ -19,6 +22,20 @@ type Version = { ID: string; At: string; Digest: string; Revoked: boolean; Safe:
 type Info = { Sources: Source[] | null; Nodes: Node[] | null; Presets: Preset[]; Channels: Channel[] | null; Rules: Rule[] | null; Points: Point[]; RuleSets: Ruleset[]; Settings: Settings; Revision: string }
 type Feed = { Page: number; Total: number; Events: { At: string; Action: string; Detail: string }[] }
 type Inquiry = { Layer: string; Rule: string; Policy: string; Action: string; Candidates: number }
+const pages:Record<string,string>={configs:'配置',sources:'来源与节点',rules:'分流规则',ops:'运行记录'}
+const sourceView=ref('list'), rulesView=ref('edit'), opsView=ref('events'), excludedOnly=ref(false)
+const editor=ref<''|'add'|'edit'|'custom'>(''), editorTrigger=ref<HTMLElement|null>(null)
+const showPassword=ref(false), connectionFailed=ref(false)
+function openEditor(mode:'add'|'edit'|'custom',event:Event) {
+  editorTrigger.value=event.currentTarget as HTMLElement
+  error.value='';message.value=''
+  if(mode==='add') sourceForm.value={Name:'',Kind:'subscription',Input:''}
+  if(mode==='custom') draft.value={Preset:'openclash',Name:'',Group:'',Strategy:'fallback',Display:'original',Entry:'',Exit:''}
+  editor.value=mode
+}
+function closeEditor(){
+  editor.value='';sourceForm.value.Input='';changeInput.value='';changeId.value=''
+}
 const origin = window.location.origin
 const authenticated = ref(false), setup = ref(false), initial = ref(true), busy = ref(false)
 const page = ref('configs'), password = ref(''), token = ref(''), message = ref(''), error = ref('')
@@ -66,7 +83,7 @@ const editingSource = computed(() => sources.value.find(s=>s.ID===changeId.value
 const theme = ref(localStorage.getItem('mh-theme') || 'system')
 const visibleNodes = computed(() => {
   const query = search.value.trim().toLowerCase()
-  return nodes.value.filter(n => (n.Name+' '+n.Protocol+' '+n.Evidence.ExitRegion).toLowerCase().includes(query))
+  return nodes.value.filter(n => (!probeScope.value || n.Source===probeScope.value) && (!excludedOnly.value || !!n.Reason) && (n.Name+' '+n.Protocol+' '+n.Evidence.ExitRegion).toLowerCase().includes(query))
 })
 function setTheme() {
   document.documentElement.dataset.theme = theme.value
@@ -106,25 +123,44 @@ async function load(reset=false) {
 }
 async function loadEvents(target=1) {feed.value=await api<Feed>('/api/events?page='+target)}
 async function enter() {
+  initial.value=true;connectionFailed.value=false
   await run(async()=>{
     const s=await api<{authenticated:boolean;setup:boolean}>('/api/session')
     setup.value=s.setup
     authenticated.value=s.authenticated
     if (s.authenticated) await load(true)
   })
-  initial.value=false
+  connectionFailed.value=!!error.value;initial.value=false
 }
-onMounted(()=>{ setTheme();void enter() })
-function forgetSecrets(){password.value='';token.value='';copy.value='';copyOpen.value=false;pushSecret.value='';agentSecret.value='';pointSecret.value=undefined;changeInput.value='';sourceForm.value.Input=''}
+function routePage(){const key=window.location.hash.slice(1);return Object.hasOwn(pages,key)?key:'configs'}
+const mobileLayout=window.matchMedia('(max-width:740px)')
+const navOrientation=ref<'horizontal'|'vertical'>(mobileLayout.matches?'horizontal':'vertical')
+function layoutChanged(){navOrientation.value=mobileLayout.matches?'horizontal':'vertical'}
+function readRoute(){
+ const next=routePage()
+ if(page.value!==next){page.value=next;message.value='';error.value='';if(next==='ops')feed.value=undefined}
+ window.scrollTo(0,0)
+}
+onMounted(()=>{mobileLayout.addEventListener('change',layoutChanged);setTheme();readRoute();window.addEventListener('hashchange',readRoute);void enter()})
+onUnmounted(()=>{window.removeEventListener('hashchange',readRoute);mobileLayout.removeEventListener('change',layoutChanged)})
+watch([page,authenticated,busy],()=>{if(authenticated.value && page.value==='ops' && !feed.value && !busy.value && !error.value)void run(()=>loadEvents())})
+watch([explainHost,explainChannel,data],()=>{hit.value=undefined})
+const dirtyRules=computed(()=>JSON.stringify(rules.value)!==JSON.stringify(data.value?.Rules || []))
+const dirtySettings=computed(()=>!!data.value && JSON.stringify(settings.value)!==JSON.stringify(data.value.Settings))
+function resetRules(){rules.value=(data.value?.Rules || []).map(r=>({...r}))}
+function resetSettings(){if(data.value)settings.value={...data.value.Settings}}
+
+function forgetSecrets(){closeEditor();showPassword.value=false;feed.value=undefined;hit.value=undefined;versionOpen.value=false;dangerOpen.value=false;versionList.value=[];versionChannel.value=undefined;password.value='';token.value='';copy.value='';copyOpen.value=false;pushSecret.value='';agentSecret.value='';pointSecret.value=undefined;changeInput.value='';sourceForm.value.Input=''}
 async function login(){
   await run(async()=>{
     if (setup.value && !validNewPassword(password.value)) throw new Error(`密码${passwordHint}`)
     await api('/api/login','POST',{Password:password.value,Token:token.value})
-    password.value='';token.value='';authenticated.value=true;setup.value=false;await load(true)
+    password.value='';token.value='';showPassword.value=false;authenticated.value=true;setup.value=false
+    try{await load(true)}catch(e){connectionFailed.value=true;throw e}
   })
 }
 async function logout(){
-  await run(async()=>{await api('/api/logout','POST');authenticated.value=false;data.value=undefined;forgetSecrets();page.value='configs'})
+  await run(async()=>{await api('/api/logout','POST');authenticated.value=false;data.value=undefined;forgetSecrets();changePage('configs')})
 }
 async function uploadFile(e:Event) {
   const f=(e.target as HTMLInputElement).files?.[0]
@@ -137,7 +173,7 @@ async function addSource() {
     const result=await api<{ID:string;PushToken:string}>('/api/sources','POST',sourceForm.value)
     pushSecret.value=result.PushToken;pushId.value=result.ID
     const kind=sourceForm.value.Kind, sync=kind!=='vps'
-    sourceForm.value={Name:'',Kind:'subscription',Input:''}
+    closeEditor();sourceView.value='list';if(page.value!=='sources')changePage('sources')
     try {
       if(sync) await api('/api/sources/'+result.ID+'/sync','POST')
       message.value=!sync ? '来源已添加。请保存推送地址和密钥。' : kind==='wireguard' ? '来源已添加并同步。展开 WireGuard 节点查看隧道配置。' : '来源已添加并同步。下一步：测试节点。'
@@ -149,7 +185,8 @@ async function addSource() {
 async function sync(id:string) {
   await run(async()=>{try{await api('/api/sources/'+id+'/sync','POST')}finally{await load()}}, '来源已同步。')
 }
-async function editSource(id: string) {
+async function editSource(id: string,event:Event) {
+  openEditor('edit',event)
   changeId.value=id;changeInput.value=''
   await nextTick()
   replacementField.value?.focus()
@@ -158,7 +195,7 @@ async function updateSource(){
   await run(async()=>{
     const id=changeId.value
     await api('/api/sources/'+id,'PATCH',{Input:changeInput.value})
-    changeId.value='';changeInput.value=''
+    closeEditor()
     try{await api('/api/sources/'+id+'/sync','POST')}
     catch (e) {throw new Error(`更改已保存，但同步失败。${e instanceof Error ? e.message : '请稍后重试。'}`)}
     finally{await load()}
@@ -170,7 +207,8 @@ async function probe(id='') {
     await load()
   },'测试完成。展开节点查看结果。')
 }
-async function copyValue(value:string, ready:boolean){
+async function copyValue(value:string, ready:boolean, trigger=activeControl()){
+  copyTrigger.value=trigger
   error.value='';message.value=''
   try {
     await navigator.clipboard.writeText(value)
@@ -181,16 +219,25 @@ async function copyValue(value:string, ready:boolean){
     copyField.value?.select()
   }
 }
+const copyTrigger=ref<HTMLElement|null>(null),dangerTrigger=ref<HTMLElement|null>(null),versionTrigger=ref<HTMLElement|null>(null)
+function activeControl(){return document.activeElement instanceof HTMLElement?document.activeElement:null}
+function restoreControl(e:Event,el:HTMLElement|null){
+ e.preventDefault()
+ if(document.querySelector('[role=dialog][data-state=open]'))return
+ const next=el?.isConnected && !el.matches(':disabled')?el:document.querySelector<HTMLElement>('.nav [aria-selected=true]')
+ next?.focus({preventScroll:true})
+}
 async function issue(preset:string, custom=false){
+  const trigger=custom?editorTrigger.value:activeControl()
   await run(async()=>{
     const c=await api<{URL:string;Ready:boolean}>('/api/channels','POST',custom?draft.value:{Preset:preset})
-    await load()
-    if (custom) draft.value.Name=''
-    await copyValue(c.URL,c.Ready)
+    if (custom) {closeEditor();await nextTick()}
+    await copyValue(c.URL,c.Ready,trigger)
+    try{await load()}catch{throw new Error('地址已创建。请刷新页面查看地址列表。')}
   })
 }
 function ask(title:string,text:string,action:()=>Promise<void>,success:string){
-  dangerTitle.value=title;dangerText.value=text;dangerAction=action;dangerSuccess.value=success;dangerOpen.value=true
+  dangerTrigger.value=activeControl();dangerTitle.value=title;dangerText.value=text;dangerAction=action;dangerSuccess.value=success;dangerOpen.value=true
 }
 async function confirm(){dangerOpen.value=false; await run(dangerAction,dangerSuccess.value)}
 async function readVersions(c:Channel){
@@ -198,6 +245,7 @@ async function readVersions(c:Channel){
   versionList.value=await api<Version[] | null>('/api/channels/'+c.ID+'/versions') || []
 }
 async function history(c:Channel){
+  versionTrigger.value=activeControl()
   await run(async()=>{await readVersions(c);versionOpen.value=true})
 }
 async function versionWrite(c:Channel,path:string,method:string,body?:unknown){
@@ -207,49 +255,65 @@ async function versionWrite(c:Channel,path:string,method:string,body?:unknown){
 function moveRule(i:number,offset:number){const result=rules.value.splice(i,1)[0];if(result)rules.value.splice(i+offset,0,result)}
 async function saveRules(){await run(async()=>{await api('/api/rules','PUT',{Rules:rules.value});await load()},'规则和顺序已保存。')}
 async function addRuleset(){await run(async()=>{await api('/api/rulesets','POST',ruleset.value);ruleset.value={Name:'',URL:'',SHA256:'',License:'',Policy:'PROXY'};await load()},'规则集已验证并保存。')}
-async function explain(){await run(async()=>{hit.value=undefined;hit.value=await api<Inquiry>('/api/explain?'+new URLSearchParams({host:explainHost.value,id:explainChannel.value}))})}
-function changePage(tab: string|number){page.value=String(tab);message.value='';error.value='';if(page.value==='ops')void run(()=>loadEvents())}
+async function explain(){await run(async()=>{
+  hit.value=undefined
+  const host=explainHost.value,id=explainChannel.value
+  const result=await api<Inquiry>('/api/explain?'+new URLSearchParams({host,id}))
+  if(host===explainHost.value&&id===explainChannel.value)hit.value=result
+})}
+function focusMain(){document.getElementById('main-content')?.focus()}
+function changePage(tab:string|number){
+ const key=String(tab)
+ if(!Object.hasOwn(pages,key))return
+ if(key!==page.value && key==='ops')feed.value=undefined
+ page.value=key;message.value='';error.value=''
+ if(location.hash!=='#'+key)window.location.hash=key
+ window.scrollTo(0,0)
+}
 </script>
 
 <template>
-  <a class="skip" href="#main-content">跳到主要内容</a>
+  <a class="skip" href="#main-content" @click.prevent="focusMain">跳到主要内容</a>
   <header class="topbar">
     <a href="/" class="brand" aria-label="MagicHub 首页"><img class="wordmark light" src="/brand/logo-light.svg" alt="MagicHub"><img class="wordmark dark" src="/brand/logo-dark.svg" alt="MagicHub"></a>
     <div class="top-actions"><label><span class="sr-only">主题</span><select v-model="theme" @change="setTheme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><button v-if="authenticated" class="plain" :disabled="busy" @click="logout">退出登录</button></div>
   </header>
-  <main id="main-content">
-    <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
-    <p v-else class="feedback" role="status" aria-live="polite">{{ message || (busy && !initial ? '正在处理…' : '') }}</p>
+  <main id="main-content" tabindex="-1">
+    <div v-if="authenticated && !initial && !editor && !dangerOpen && !versionOpen && !copyOpen && (busy || error || message)" class="feedback-wrap"><p v-if="error" class="feedback error" role="alert">{{ error }}</p>
+    <p v-else class="feedback" role="status" aria-live="polite">{{ message || (busy && !initial ? '正在处理…' : '') }}</p><button v-if="!busy" aria-label="关闭提示" class="icon-btn" @click="message='';error=''"><HubIcon name="close"/></button></div>
     <section v-if="initial" class="login panel"><h1>正在连接 MagicHub…</h1></section>
+    <section v-else-if="connectionFailed" class="login panel"><h1>无法打开工作台</h1><p role="alert">{{ error }}</p><button class="primary" @click="enter">重试连接</button></section>
     <form v-else-if="!authenticated" class="login panel" @submit.prevent="login">
+      <div class="login-symbol"><HubIcon name="lock"/></div>
       <h1>{{ setup ? '设置管理员密码' : '登录 MagicHub' }}</h1>
       <label v-if="setup">一次性设置码<input v-model="token" required autocomplete="one-time-code" aria-describedby="setup-help"></label>
       <p v-if="setup" id="setup-help" class="field-help">从部署终端获取设置码，15 分钟内有效。</p>
-      <label>{{ setup ? '新密码' : '密码' }}<input v-model="password" type="password" required :autocomplete="setup ? 'new-password' : 'current-password'" :aria-describedby="setup ? 'password-help' : undefined"></label>
+      <label>{{ setup ? '新密码' : '密码' }}<input v-model="password" :type="showPassword?'text':'password'" required :autocomplete="setup ? 'new-password' : 'current-password'" :aria-describedby="setup ? 'password-help' : undefined"></label>
       <p v-if="setup" id="password-help" class="field-help">{{ passwordHint }}</p>
-      <button class="primary" :disabled="busy">{{ setup ? '设置密码并登录' : '登录' }}</button>
+      <label class="checkbox"><input type="checkbox" v-model="showPassword">显示密码</label>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <button class="primary" :disabled="busy">{{ busy ? '正在提交…' : setup ? '设置密码并登录' : '登录' }}</button>
     </form>
-    <TabsRoot v-else :model-value="page" @update:model-value="changePage">
+    <TabsRoot v-else class="workspace" :orientation="navOrientation" :model-value="page" @update:model-value="changePage">
       <TabsList class="nav" aria-label="主导航">
-        <TabsTrigger value="configs">配置</TabsTrigger><TabsTrigger value="sources">来源与节点</TabsTrigger>
-        <TabsTrigger value="rules">分流规则</TabsTrigger><TabsTrigger value="ops">运行记录</TabsTrigger>
+        <TabsTrigger v-for="(name,key) in pages" :key="key" :value="key"><HubIcon :name="key"/><span>{{ name }}</span></TabsTrigger>
       </TabsList>
 
       <TabsContent value="configs" class="section">
-        <div class="heading"><h1>为设备获取配置</h1><span class="pill">代理组：{{ eligibleCount }} 个节点</span></div>
-        <p v-if="!sources.length" class="notice">还没有节点来源。 <button class="link" @click="changePage('sources')">添加来源</button></p>
-        <p v-else-if="!nodes.length" class="notice">还没有导入节点。 <button class="link" @click="changePage('sources')">查看同步结果</button></p>
-        <p v-else-if="!eligibleCount" class="notice">暂时没有节点可用于代理。 <button class="link" @click="changePage('sources')">测试节点或查看原因</button></p>
+        <div class="heading"><h1>为设备获取配置</h1><button class="secondary" id="new-address" :disabled="busy" @click="openEditor('custom',$event)"><HubIcon name="add"/>新建独立地址</button></div>
+        <p v-if="!sources.length" class="notice">还没有节点来源。 <button class="link" @click="openEditor('add',$event)">添加来源</button></p>
+        <p v-else-if="!nodes.length" class="notice">还没有导入节点。 <button class="link" @click="sourceView='list';changePage('sources')">查看同步结果</button></p>
+        <p v-else-if="!eligibleCount" class="notice">暂时没有节点可用于代理。 <button class="link" @click="sourceView='nodes';changePage('sources')">测试节点或查看原因</button></p>
+        <div class="collection-title"><h2>设备配置</h2><span class="pill">{{ eligibleCount }} 个节点可入组</span></div>
         <div class="presets">
           <article v-for="p in data?.Presets" :key="p.ID" class="panel preset">
-            <span class="eyebrow">{{ p.Target === 'nodes' ? 'Mihomo 纯节点' : p.Target === 'stash' ? 'Stash 完整配置' : 'Mihomo 完整配置' }}</span>
-            <h2>{{ p.Name }}</h2><p>{{ p.Help }}</p>
-            <details v-if="p.ID==='linux'" class="advanced">
-              <summary>查看启动命令</summary>
+            <span class="device-symbol" :data-device="p.ID"><HubIcon :name="p.ID"/></span><span class="eyebrow">{{ p.Target === 'nodes' ? 'Mihomo 纯节点' : p.Target === 'stash' ? 'Stash 完整配置' : 'Mihomo 完整配置' }}</span>
+            <h2>{{ p.Name }}</h2>
+            <details class="advanced device-guide"><summary>使用方法</summary><p>{{ p.Help }}</p><template v-if="p.ID==='linux'">
               <p>把下载的文件保存为 <code>config.yaml</code>。</p>
-              <ol><li>检查配置：<code>mihomo -t -f config.yaml</code></li><li>启动 Mihomo：<code>mihomo -f config.yaml</code></li></ol>
+              <ol><li>检查配置：<code>mihomo -t -f config.yaml</code></li><li>启动 Mihomo：<code>mihomo -f config.yaml</code></li></ol></template>
             </details>
-            <button class="primary" :disabled="busy" @click="issue(p.ID)">{{ p.Target === 'nodes' ? '复制纯节点地址' : '复制配置地址' }}</button>
+            <button class="primary" :disabled="busy" @click="issue(p.ID)"><HubIcon name="copy"/>{{ p.Target === 'nodes' ? '复制纯节点地址' : '复制配置地址' }}</button>
           </article>
         </div>
         <div class="panel">
@@ -264,70 +328,35 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
             </div>
           </div>
         </div>
-        <details class="panel"><summary>新建独立地址</summary>
-          <form class="stack" @submit.prevent="issue(draft.Preset,true)">
-            <p>给设备单独建一个地址，以后可以只撤销它。</p>
-            <div class="fields">
-              <label>名称<input v-model="draft.Name" placeholder="例如：客厅网关" required maxlength="60"></label>
-              <label>设备或应用<select v-model="draft.Preset" @change="draft.Entry='';draft.Exit=''"><option v-for="p in data?.Presets" :key="p.ID" :value="p.ID">{{ p.Name }}</option></select></label>
-              <label>节点来源<select v-model="draft.Group"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
-              <label>节点名称格式<select v-model="draft.Display"><option value="original">名称 + 固定编号</option><option value="region">实测地区 + 名称 + 固定编号</option></select></label>
-              <label v-if="draft.Preset!=='openclash'">如何选节点<select v-model="draft.Strategy"><option value="fallback">节点不可用时自动切换</option><option value="select">手动选择</option><option value="url-test">按测试结果自动选</option></select></label>
-            </div>
-            <details v-if="['windows','android','linux'].includes(draft.Preset)" class="advanced">
-              <summary>两跳代理（可选）</summary>
-              <p>两跳只用于选了 CHAIN 的规则。两个节点都要通过连接测试。整条链路还需在客户端验证。</p>
-              <div class="fields">
-                <label>第一跳<select v-model="draft.Entry"><option value="">不设置</option><option v-for="n in nodes" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
-                <label>第二跳<select v-model="draft.Exit"><option value="">不设置</option><option v-for="n in nodes" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
-              </div>
-            </details>
-            <button class="primary" :disabled="busy">创建并复制地址</button>
-          </form>
-        </details>
+
       </TabsContent>
 
       <TabsContent value="sources" class="section">
-        <h1>来源与节点</h1>
-        <form class="panel stack" @submit.prevent="addSource">
-          <h2>添加来源</h2>
-          <div class="fields"><label>名称<input v-model="sourceForm.Name" required maxlength="70" placeholder="例如：我的订阅"></label>
-            <label>来源类型<select v-model="sourceForm.Kind" @change="sourceForm.Input=''"><option v-for="(label,key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
-          </div>
-          <label v-if="sourceForm.Kind==='subscription'">订阅地址<input v-model="sourceForm.Input" required type="password" autocomplete="off" placeholder="粘贴 HTTPS 订阅地址"></label>
-          <template v-else-if="sourceForm.Kind!=='vps'">
-            <label>节点内容<textarea v-model="sourceForm.Input" required rows="4" placeholder="粘贴节点链接或含 proxies 的 YAML"></textarea></label>
-            <label>也可上传文件<input ref="fileField" type="file" accept=".yaml,.yml,.txt" @change="uploadFile"></label>
-          </template>
-          <p v-else>添加后会显示推送地址和密钥。请立即保存。</p>
-          <button class="primary" :disabled="busy">添加来源</button>
-        </form>
+        <div class="heading"><h1>来源与节点</h1><button id="new-source" class="primary" :disabled="busy || !!pushSecret" @click="openEditor('add',$event)"><HubIcon name="add"/>添加来源</button></div>
+        <TaskSwitch v-model="sourceView" label="资产视图" :options="{list:'我的来源',nodes:'节点测试'}"/>
+
         <aside v-if="pushSecret" class="notice stack"><h2>VPS 推送密钥只显示一次</h2><label>推送地址<input readonly :value="`${origin}/push/${pushId}`"></label><label>Bearer 密钥<input readonly :value="pushSecret"></label><p>用 POST 发送 JSON。填入 <code>Sequence</code>（递增整数）、<code>At</code>（UTC RFC 3339）和 <code>Content</code>（节点链接或 YAML）。</p><button @click="pushSecret=''">已保存，隐藏密钥</button></aside>
-        <div class="panel">
-          <h2>我的来源</h2><p v-if="!sources.length">暂无来源。</p>
+        <div v-if="sourceView==='list'" class="panel">
+          <h2>我的来源 <small>{{ sources.length }}</small></h2><p v-if="!sources.length">暂无来源。</p>
           <div v-for="s in sources" :key="s.ID" class="row">
-            <div><strong>{{ s.Name }}</strong><p>{{ kinds[s.Kind] }} · {{ s.Count }} 个节点</p><p>{{ s.RetryAt.startsWith('0001') ? plain(s.Status) : `同步失败：${plain(s.Status)}` }}</p><p v-if="!s.Checked.startsWith('0001')">上次尝试：{{ date(s.Checked) }}<template v-if="!s.RetryAt.startsWith('0001') && s.Kind==='subscription'"> · 此时间后可自动重试：{{ date(s.RetryAt) }}</template></p>
+            <div><strong>{{ s.Name }}</strong><p>{{ kinds[s.Kind] }} · {{ s.Count }} 个节点</p><p>{{ s.RetryAt.startsWith('0001') ? plain(s.Status) : `同步失败：${plain(s.Status)}` }}</p><p v-if="!s.Checked.startsWith('0001')">上次同步尝试：{{ date(s.Checked) }}<template v-if="!s.RetryAt.startsWith('0001') && s.Kind==='subscription'"> · 此时间后可自动重试：{{ date(s.RetryAt) }}</template></p>
               <ul v-if="s.Excluded"><li v-for="(n,reason) in s.Excluded" :key="reason">未导入 {{ n }} 个：{{ plain(reason) }}</li></ul>
             </div>
-            <div class="actions"><button v-if="s.Kind!=='vps'" :disabled="busy" @click="sync(s.ID)">立即同步</button><button v-if="s.Kind!=='vps'" :disabled="busy" @click="editSource(s.ID)">{{ s.Kind==='subscription' ? '更换订阅地址' : '更换节点内容' }}</button>
-              <button class="danger" :disabled="busy" @click="ask('移除来源',`移除「${s.Name}」后，MagicHub 不再提供该来源的节点。请在设备上手动删除已下载的内容。`,async()=>{await api('/api/sources/'+s.ID,'DELETE');await load(true)},'来源已移除。')">移除来源</button>
+            <div class="actions"><button v-if="s.Kind!=='vps'" :disabled="busy" @click="sync(s.ID)">立即同步</button><button v-if="s.Kind!=='vps'" :disabled="busy" @click="editSource(s.ID,$event)">{{ s.Kind==='subscription' ? '更换订阅地址' : '更换节点内容' }}</button>
+              <button class="danger" :disabled="busy" @click="ask('移除来源',`移除「${s.Name}」后，MagicHub 不再提供该来源的节点。请在设备上手动删除已下载的内容。`,async()=>{await api('/api/sources/'+s.ID,'DELETE');if(probeScope===s.ID)probeScope='';await load();if(settings.GroupSource===s.ID)settings.GroupSource=data!.Settings.GroupSource},'来源已移除。')">移除来源</button>
             </div>
           </div>
-          <form v-if="editingSource" class="stack edit-source" @submit.prevent="updateSource">
-            <h2>修改 {{ editingSource.Name }}</h2>
-            <label v-if="editingSource.Kind==='subscription'">新订阅地址<input ref="replacementField" v-model="changeInput" required type="password" autocomplete="off" placeholder="粘贴 HTTPS 订阅地址"></label>
-            <label v-else>新节点内容<textarea ref="replacementField" v-model="changeInput" required rows="3" autocomplete="off"></textarea></label>
-            <div class="actions"><button class="primary" :disabled="busy">保存并同步</button><button type="button" @click="changeId='';changeInput=''">取消</button></div>
-          </form>
+
         </div>
-        <div class="panel">
+        <div v-else class="panel">
           <div class="heading"><div><h2>节点测试</h2><p>展开节点可看测试结果，以及未加入代理组的原因。</p></div></div>
           <div class="fields"><label>搜索节点<input v-model="search" type="search" placeholder="名称、地区或协议"></label>
-            <label>测试范围<select v-model="probeScope"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
+            <label>来源范围<select v-model="probeScope"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <button class="primary" :disabled="busy || !nodes.some(n=>n.Protocol!=='wireguard' && (!probeScope || n.Source===probeScope))" @click="probe()">测试节点</button>
           </div>
-          <p class="field-help">每次最多测试 {{ data?.Settings.Budget ?? 20 }} 个节点。</p>
-          <p v-if="!visibleNodes.length">{{ nodes.length ? '没有匹配的节点。' : '同步来源后，这里会显示节点。' }} <button v-if="search" class="link" @click="search=''">清除搜索</button></p>
+          <label class="checkbox"><input v-model="excludedOnly" type="checkbox">只看未入组节点</label>
+          <p class="field-help">每次最多测试所选来源的 {{ data?.Settings.Budget ?? 20 }} 个节点。搜索和「只看未入组节点」仅筛选列表。</p>
+          <p v-if="!visibleNodes.length">{{ nodes.length ? '没有匹配的节点。' : '同步来源后，这里会显示节点。' }} <button v-if="search || excludedOnly || probeScope" class="link" @click="search='';excludedOnly=false;probeScope=''">清除筛选</button></p>
           <details v-for="n in visibleNodes" :key="n.ID" class="asset">
             <summary><strong>{{ n.Name }}</strong><span>{{ n.Protocol }} · {{ n.Reason ? plain(n.Reason) : '已加入代理组' }}</span></summary>
             <p>来源：{{ sourceName(n.Source) }} · 编号：{{ n.ID.slice(0,6) }}</p>
@@ -350,7 +379,8 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
 
       <TabsContent value="rules" class="section">
         <h1>分流规则</h1>
-        <form class="panel stack" @submit.prevent="run(async()=>{await api('/api/settings','PUT',settings);await load()},'代理组和测试设置已保存。')">
+        <TaskSwitch v-model="rulesView" label="规则任务" :options="{edit:'我的规则',lookup:'匹配查询',group:'代理组',external:'外部规则集'}"/>
+        <form v-if="rulesView==='group'" class="panel stack" @submit.prevent="run(async()=>{await api('/api/settings','PUT',settings);await load()},'代理组和测试设置已保存。')">
           <h2>代理组和自动测试</h2><p>通过连接测试的节点才会加入代理组。没有可用节点时，需要代理的连接会被拒绝。</p>
           <div class="fields"><label>允许的来源<select v-model="settings.GroupSource"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <label>允许的协议<select v-model="settings.GroupProtocol"><option value="">所有协议</option><option v-for="p in ['ss','trojan','vless','vmess','hysteria2']" :key="p">{{ p }}</option></select></label>
@@ -359,9 +389,9 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
           </div>
           <label class="checkbox"><input v-model="settings.ServiceProbe" type="checkbox" aria-describedby="service-help">测试 Wikipedia 首页</label>
           <p id="service-help" class="field-help">每个待测节点会额外请求一次 Wikipedia 首页。「用设备已验证的节点（VERIFIED）」还要求有效的设备测试结果。此测试不验证其他网站或账号。</p>
-          <button class="primary" :disabled="busy">保存设置</button>
+          <div class="actions"><button class="primary" :disabled="busy || !dirtySettings">保存设置</button><template v-if="dirtySettings"><button type="button" :disabled="busy" @click="resetSettings">撤回更改</button><small>未保存</small></template></div>
         </form>
-        <form class="panel stack" @submit.prevent="saveRules">
+        <form v-if="rulesView==='edit'" class="panel stack" @submit.prevent="saveRules">
           <h2>我的规则</h2><p>按顺序检查，使用第一条匹配的规则。MagicHub 管理地址优先，其次是我的规则、外部规则集，最后使用默认代理。OpenClash 纯节点地址仍由你的模板决定如何分流。</p>
           <p v-if="!rules.length">还没有自定义规则。</p>
           <div v-for="(r,i) in rules" :key="i" class="fields rule">
@@ -370,9 +400,9 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
             <label>如何连接<select v-model="r.Policy"><option v-for="(label,p) in policies" :key="p" :value="p">{{ label }}</option></select></label>
             <div class="actions"><button type="button" :disabled="i===0" @click="moveRule(i,-1)">上移</button><button type="button" :disabled="i===rules.length-1" @click="moveRule(i,1)">下移</button><button type="button" @click="rules.splice(i,1)">删除规则</button></div>
           </div>
-          <div class="actions"><button type="button" @click="rules.push({Kind:'DOMAIN',Value:'',Policy:'PROXY'})">添加规则</button><button class="primary" :disabled="busy">保存规则</button></div>
+          <div class="actions"><button type="button" @click="rules.push({Kind:'DOMAIN',Value:'',Policy:'PROXY'})">添加规则</button><button class="primary" :disabled="busy || !dirtyRules">保存规则</button><template v-if="dirtyRules"><button type="button" :disabled="busy" @click="resetRules">撤回更改</button><small>未保存</small></template></div>
         </form>
-        <form class="panel stack" @submit.prevent="explain">
+        <form v-if="rulesView==='lookup'" class="panel stack" @submit.prevent="explain">
           <h2>查流量走哪条规则</h2><div class="fields">
             <label>域名或 IP<input v-model.trim="explainHost" required placeholder="example.com"></label>
             <label>配置<select v-model="explainChannel"><option value="">默认完整配置</option><option v-for="c in channels.filter(c=>!c.Revoked && c.Preset!=='openclash')" :key="c.ID" :value="c.ID">{{ configName(c) }}</option></select></label>
@@ -384,7 +414,7 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
             <p>代理组：{{ hit.Candidates }} 个节点</p>
           </div><p class="field-help">按当前保存的规则判断。设备上的旧配置或暂停更新的版本可能不同。</p>
         </form>
-        <details class="panel"><summary>导入外部规则集</summary>
+        <div v-if="rulesView==='external'" class="panel stack"><h2>导入外部规则集</h2>
           <p>规则集必须允许再分发，并使用含 <code>payload</code> 的经典 YAML 格式。更新时先导入新版本，再移除旧版本。</p>
           <form class="stack" @submit.prevent="addRuleset">
             <div class="fields"><label>名称<input v-model="ruleset.Name" required></label><label>规则集地址（HTTPS）<input v-model="ruleset.URL" required type="url"></label>
@@ -393,30 +423,31 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
             </div><button class="primary" :disabled="busy">验证并导入</button>
           </form>
           <div v-for="s in data?.RuleSets" :key="s.ID" class="row"><p>{{ s.Name }} · {{ s.License }} · {{ policies[s.Policy] || s.Policy }} · {{ s.SHA256.slice(0,12) }}</p><button class="danger" :disabled="busy" @click="ask('撤销规则集',`引用「${s.Name}」的配置版本也会被撤销。`,async()=>{await api('/api/rulesets/'+s.ID,'DELETE');await load()},'规则集已撤销。')">撤销规则集</button></div>
-        </details>
+        </div>
       </TabsContent>
 
       <TabsContent value="ops" class="section">
         <div class="heading"><h1>运行记录</h1><span>站点版本：<code>{{ data?.Revision?.slice(0,12) }}</code></span></div>
-        <div class="notice" v-if="sources.some(s=>!s.RetryAt.startsWith('0001'))"><strong>有来源未能同步。若此前同步成功，现有节点会保留。</strong> <button class="link" @click="changePage('sources')">查看同步结果</button></div>
-        <div class="panel stack"><h2>最近操作</h2>
+        <TaskSwitch v-model="opsView" label="运维任务" :options="{events:'操作记录',tools:'工具与密钥'}"/>
+        <div class="notice" v-if="sources.some(s=>!s.RetryAt.startsWith('0001'))"><strong>有来源未能同步。若此前同步成功，现有节点会保留。</strong> <button class="link" @click="sourceView='list';changePage('sources')">查看同步结果</button></div>
+        <div v-if="opsView==='events'" class="panel stack"><h2>最近操作</h2>
           <div v-for="(e,i) in feed?.Events" :key="i" class="row"><div><strong>{{ plain(e.Action) }}</strong><p v-if="e.Detail">{{ plain(e.Detail) }}</p></div><time :datetime="e.At">{{ date(e.At) }}</time></div>
           <p v-if="feed && !feed.Events.length">暂无运行记录。</p>
-          <div class="actions"><button :disabled="busy || !feed || feed.Page<=1" @click="run(()=>loadEvents(feed!.Page-1))">上一页</button><span v-if="feed && feed.Total>20">第 {{ feed.Page }} 页</span><button :disabled="busy || !feed || feed.Page*20>=feed.Total" @click="run(()=>loadEvents(feed!.Page+1))">下一页</button><button :disabled="busy" @click="run(()=>loadEvents())">刷新记录</button><button class="danger" :disabled="busy" @click="ask('清空运行记录','将删除操作记录。配置、节点和版本会保留。',async()=>{await api('/api/events','DELETE');await loadEvents()},'运行记录已清空。')">清空记录</button></div>
+          <div class="actions"><button v-if="feed && feed.Total>20" :disabled="busy || !feed || feed.Page<=1" @click="run(()=>loadEvents(feed!.Page-1))">上一页</button><span v-if="feed && feed.Total>20">第 {{ feed.Page }} 页</span><button v-if="feed && feed.Total>20" :disabled="busy || !feed || feed.Page*20>=feed.Total" @click="run(()=>loadEvents(feed!.Page+1))">下一页</button><button :disabled="busy" @click="run(()=>loadEvents())">刷新记录</button><button class="danger" :disabled="busy" @click="ask('清空运行记录','将删除操作记录。配置、节点和版本会保留。',async()=>{await api('/api/events','DELETE');await loadEvents()},'运行记录已清空。')">清空记录</button></div>
         </div>
-        <details class="panel"><summary>从另一台设备测试</summary>
+        <details v-if="opsView==='tools'" class="panel"><summary>从另一台设备测试</summary>
           <p>用另一台可信设备测试指定节点。测试凭据只能提交该节点的结果，不能读取订阅。结果不影响入组。</p>
           <form class="stack" @submit.prevent="addPoint"><div class="fields">
             <label>名称<input v-model="pointForm.Name" required placeholder="例如：蜂窝网络"></label>
             <label>要测试的节点<select v-model="pointForm.Asset" required><option value="">请选择节点</option><option v-for="n in nodes.filter(n=>n.Protocol!=='wireguard')" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
-          </div><button class="primary" :disabled="busy || !nodes.some(n=>n.Protocol!=='wireguard')">生成测试凭据</button></form>
+          </div><button class="primary" :disabled="busy || !!pointSecret || !nodes.some(n=>n.Protocol!=='wireguard')">生成测试凭据</button></form>
           <div v-if="pointSecret" class="notice stack"><label>结果提交地址<input readonly :value="pointSecret.URL"></label><label>Bearer 密钥（只显示一次）<input readonly :value="pointSecret.Token"></label>
             <p>在另一台设备选用该节点，再运行仓库中的 <code>tools/point-report.py</code>。终端会隐藏输入的密钥。</p><button @click="pointSecret=undefined">已保存，隐藏密钥</button>
           </div>
           <div v-for="p in data?.Points" :key="p.ID" class="row"><p>{{ p.Name }} · 节点 {{ p.Asset.slice(0,6) }}</p><button :disabled="busy" class="danger" @click="ask('撤销测试地址',`撤销「${p.Name}」后，该地址无法提交结果，已有结果也不会显示。`,async()=>{await api('/api/probe-points/'+p.ID,'DELETE');await load()},'测试地址已撤销。')">撤销测试地址</button></div>
         </details>
-        <details class="panel"><summary>Agent 只读访问</summary><div class="stack"><p>Agent 可读取来源和节点状态，不会看到订阅地址或节点凭据。它不能下载配置或修改规则。</p>
-          <div class="actions"><button :disabled="busy" @click="ask('生成 Agent 密钥','旧密钥会立即失效。新密钥只显示一次。',async()=>{agentSecret=(await api<{Token:string}>('/api/agent-token','POST')).Token},'密钥已生成。请现在保存。')">生成新密钥</button><button class="danger" :disabled="busy" @click="ask('撤销 Agent 密钥','撤销后，Agent 将无法读取来源和节点状态。',async()=>{await api('/api/agent-token','DELETE');agentSecret=''},'Agent 密钥已撤销。')">撤销密钥</button></div>
+        <details v-if="opsView==='tools'" class="panel"><summary>Agent 只读访问</summary><div class="stack"><p>Agent 可读取来源和节点状态，不会看到订阅地址或节点凭据。它不能下载配置或修改规则。</p>
+          <div class="actions"><button :disabled="busy || !!agentSecret" @click="ask('生成 Agent 密钥','旧密钥会立即失效。新密钥只显示一次。',async()=>{agentSecret=(await api<{Token:string}>('/api/agent-token','POST')).Token},'密钥已生成。请现在保存。')">生成新密钥</button><button class="danger" :disabled="busy" @click="ask('撤销 Agent 密钥','撤销后，Agent 将无法读取来源和节点状态。',async()=>{await api('/api/agent-token','DELETE');agentSecret=''},'Agent 密钥已撤销。')">撤销密钥</button></div>
           <template v-if="agentSecret"><p><code>GET /agent/v1/status</code></p><label>Bearer 密钥<input readonly :value="agentSecret"></label><button @click="agentSecret=''">已保存，隐藏密钥</button></template>
         </div></details>
       </TabsContent>
@@ -424,19 +455,63 @@ function changePage(tab: string|number){page.value=String(tab);message.value='';
   </main>
   <footer>MagicHub</footer>
 
+  <EditSheet :open="authenticated && editor==='add'" title="添加来源" description="订阅地址、节点链接和 WireGuard 配置会在添加后同步。" :busy="busy" :error="error" :trigger="editorTrigger" @close="closeEditor();error='';message=''">
+            <form class="stack" @submit.prevent="addSource">
+
+          <div class="fields"><label>名称<input v-model="sourceForm.Name" required maxlength="70" placeholder="例如：我的订阅"></label>
+            <label>来源类型<select v-model="sourceForm.Kind" @change="sourceForm.Input=''"><option v-for="(label,key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
+          </div>
+          <label v-if="sourceForm.Kind==='subscription'">订阅地址<input v-model="sourceForm.Input" required type="password" autocomplete="off" placeholder="粘贴 HTTPS 订阅地址"></label>
+          <template v-else-if="sourceForm.Kind!=='vps'">
+            <label>节点内容<textarea v-model="sourceForm.Input" required rows="4" placeholder="粘贴节点链接或含 proxies 的 YAML"></textarea></label>
+            <label>也可上传文件<input ref="fileField" type="file" accept=".yaml,.yml,.txt" @change="uploadFile"></label>
+          </template>
+          <p v-else>添加后会显示推送地址和密钥。请立即保存。</p>
+          <div class="actions"><button type="button" :disabled="busy" @click="closeEditor();error='';message=''">取消</button><button class="primary" :disabled="busy">添加来源</button></div>
+        </form>
+  </EditSheet>
+  <EditSheet :open="authenticated && editor==='edit'" :title="'修改 '+(editingSource?.Name || '来源')" description="保存后会重新同步此来源。" :busy="busy" :error="error" :trigger="editorTrigger" @close="closeEditor();error='';message=''">
+              <form v-if="editingSource" class="stack edit-source" @submit.prevent="updateSource">
+
+            <label v-if="editingSource.Kind==='subscription'">新订阅地址<input ref="replacementField" v-model="changeInput" required type="password" autocomplete="off" placeholder="粘贴 HTTPS 订阅地址"></label>
+            <label v-else>新节点内容<textarea ref="replacementField" v-model="changeInput" required rows="3" autocomplete="off"></textarea></label>
+            <div class="actions"><button class="primary" :disabled="busy">保存并同步</button><button type="button" :disabled="busy" @click="closeEditor();error='';message=''">取消</button></div>
+          </form>
+  </EditSheet>
+  <EditSheet :open="authenticated && editor==='custom'" title="新建独立地址" description="为一台设备创建地址。撤销这个地址不会影响其他设备。" :busy="busy" :error="error" :trigger="editorTrigger" @close="closeEditor();error='';message=''">
+    <form class="stack" @submit.prevent="issue(draft.Preset,true)">
+
+            <div class="fields">
+              <label>名称<input v-model="draft.Name" placeholder="例如：客厅网关" required maxlength="60"></label>
+              <label>设备或应用<select v-model="draft.Preset" @change="draft.Entry='';draft.Exit=''"><option v-for="p in data?.Presets" :key="p.ID" :value="p.ID">{{ p.Name }}</option></select></label>
+              <label>节点来源<select v-model="draft.Group"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
+              <label>节点名称格式<select v-model="draft.Display"><option value="original">名称 + 固定编号</option><option value="region">实测地区 + 名称 + 固定编号</option></select></label>
+              <label v-if="draft.Preset!=='openclash'">如何选节点<select v-model="draft.Strategy"><option value="fallback">节点不可用时自动切换</option><option value="select">手动选择</option><option value="url-test">按测试结果自动选</option></select></label>
+            </div>
+            <details v-if="['windows','android','linux'].includes(draft.Preset)" class="advanced">
+              <summary>两跳代理（可选）</summary>
+              <p>两跳只用于选了 CHAIN 的规则。两个节点都要通过连接测试。整条链路还需在客户端验证。</p>
+              <div class="fields">
+                <label>第一跳<select v-model="draft.Entry"><option value="">不设置</option><option v-for="n in nodes" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
+                <label>第二跳<select v-model="draft.Exit"><option value="">不设置</option><option v-for="n in nodes" :key="n.ID" :value="n.ID">{{ n.Name }} · {{ n.ID.slice(0,6) }}</option></select></label>
+              </div>
+            </details>
+            <div class="actions"><button type="button" :disabled="busy" @click="closeEditor();error='';message=''">取消</button><button class="primary" :disabled="busy">创建并复制地址</button></div>
+          </form>
+  </EditSheet>
   <DialogRoot v-model:open="copyOpen" @update:open="v=>{if(!v)copy=''}">
-    <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog"><DialogTitle>手动复制地址</DialogTitle><DialogDescription>浏览器无法自动复制。请手动复制下方的地址。</DialogDescription><p v-if="!copyReady">当前没有可下载的配置。可以先保存地址。</p><input ref="copyField" readonly aria-label="私人配置地址" :value="copy" @focus="copyField?.select()"><DialogClose>关闭</DialogClose></DialogContent></DialogPortal>
+    <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog" @close-auto-focus="e=>restoreControl(e,copyTrigger)"><DialogTitle>手动复制地址</DialogTitle><DialogDescription>浏览器无法自动复制。请手动复制下方的地址。</DialogDescription><p v-if="!copyReady">当前没有可下载的配置。可以先保存地址。</p><input ref="copyField" readonly aria-label="私人配置地址" :value="copy" @focus="copyField?.select()"><DialogClose>关闭</DialogClose></DialogContent></DialogPortal>
   </DialogRoot>
   <DialogRoot v-model:open="dangerOpen">
-    <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog"><DialogTitle>{{ dangerTitle }}</DialogTitle><DialogDescription>{{ dangerText }}</DialogDescription><div class="actions"><DialogClose>取消</DialogClose><button class="danger" @click="confirm">{{ dangerTitle }}</button></div></DialogContent></DialogPortal>
+    <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog" @close-auto-focus="e=>restoreControl(e,dangerTrigger)"><DialogTitle>{{ dangerTitle }}</DialogTitle><DialogDescription>{{ dangerText }}</DialogDescription><div class="actions"><DialogClose>取消</DialogClose><button class="danger" @click="confirm">{{ dangerTitle }}</button></div></DialogContent></DialogPortal>
   </DialogRoot>
   <DialogRoot v-model:open="versionOpen">
-    <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog wide"><DialogTitle>版本记录</DialogTitle><DialogDescription>恢复旧版本会暂停这个地址的自动更新。依赖已过期或已撤销的版本无法恢复。</DialogDescription>
+    <DialogPortal><DialogOverlay class="overlay"/><DialogContent class="dialog wide" @close-auto-focus="e=>restoreControl(e,versionTrigger)"><DialogTitle>版本记录</DialogTitle><DialogDescription>恢复旧版本会暂停这个地址的自动更新。依赖已过期或已撤销的版本无法恢复。</DialogDescription>
       <p v-if="error" class="error" role="alert">{{ error }}</p><p v-else-if="message" role="status">{{ message }}</p><p v-if="!versionList.length">还没有配置版本。</p>
       <div v-for="v in versionList" :key="v.ID" class="row"><div><strong>{{ v.Digest.slice(0,10) }} · {{ v.Active?'当前': '历史' }}</strong><p>{{ date(v.At) }} · {{ v.Revoked?'已撤销':v.Safe?'可用':'不可用' }}</p></div>
         <div v-if="versionChannel" class="actions">
           <button v-if="v.Safe&&!v.Active" :disabled="busy" @click="run(()=>versionWrite(versionChannel!,'rollback','POST',{Version:v.ID}),'已恢复旧版本，并暂停自动更新。')">恢复此版本</button>
-          <button v-if="!v.Revoked" class="danger" :disabled="busy" @click="versionOpen=false;ask('撤销版本','撤销后，此版本无法下载，也不能再恢复。',async()=>{await versionWrite(versionChannel!,'versions/'+v.ID,'DELETE');versionOpen=true},'版本已撤销。')">撤销版本</button>
+          <button v-if="!v.Revoked" class="danger" :disabled="busy" @click="ask('撤销版本','撤销后，此版本无法下载，也不能再恢复。',async()=>{await versionWrite(versionChannel!,'versions/'+v.ID,'DELETE')},'版本已撤销。')">撤销版本</button>
         </div>
       </div>
       <div class="actions"><DialogClose>关闭</DialogClose><button v-if="versionChannel?.Hold" :disabled="busy" @click="run(()=>versionWrite(versionChannel!,'resume','POST'),'已恢复自动更新。')">恢复自动更新</button></div>

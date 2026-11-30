@@ -75,35 +75,88 @@ try {
   await select('.top-actions select','dark');
   assert.equal(await js('document.documentElement.dataset.theme'),'dark');
   await cdp('Browser.setPermission',{permission:{name:'clipboard-write'},setting:'denied',origin:url.origin},'');
-  await click('.preset:first-child button');
-  await until('!!document.querySelector("[role=dialog] input")');
-  assert.match(await js('document.querySelector("[role=dialog] input").value'),/\/d\/.+\/config\.yaml$/);
-  assert.match(await js('document.querySelector("[role=dialog]").textContent'),/手动复制地址/);
-  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await until('!document.querySelector("[role=dialog]")');
-  for (const width of [320,390,768,1024]) {
-    await win(width,844);
-    for (const tab of [0,1,2,3]) {
-      await click(`.nav [role=tab]:nth-child(${tab+1})`);
-      await until(`document.querySelector('.nav [role=tab]:nth-child(${tab+1})')?.getAttribute('aria-selected') === 'true'`);
-      assert(await js('document.documentElement.scrollWidth <= window.innerWidth+1'), `overflow ${width} tab ${tab}`);
-    }
-  }
-  await click('.nav [role=tab]:nth-child(3)');
+  const sheet='[role=dialog][data-state=open]';
+  const key=async(name,number)=>{for(const type of ['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type,key:name,code:name,windowsVirtualKeyCode:number})};
+  const input=(q,v)=>js('(()=>{const e=document.querySelector('+JSON.stringify(q)+');e.value='+JSON.stringify(v)+';e.dispatchEvent(new Event("input",{bubbles:true}))})()');
+  const button=(label,scope='body')=>js('(()=>{const e=[...document.querySelector('+JSON.stringify(scope)+').querySelectorAll("button")].find(e=>e.textContent.trim()==='+JSON.stringify(label)+');if(!e||e.disabled)throw Error("missing enabled action");e.click()})()');
+  const tab=async(n)=>{await click('.nav [role=tab]:nth-child('+n+')');await until("document.querySelector('.nav [role=tab]:nth-child("+n+")').getAttribute('aria-selected')==='true'")};
+  const closed=()=>until('!document.querySelector("[role=dialog]")');
+  const submit=()=>click(sheet+' .primary');
+  const idle=()=>until('!document.querySelector(".top-actions button")?.disabled');
+  const expectCopy=async(nodes=false)=>{
+    await until('!!document.querySelector("[role=dialog] input[readonly]")');
+    const downloaded=await js("(async()=>{const r=await fetch(document.querySelector('[role=dialog] input').value);const t=await r.text();return [r.status,t.startsWith('proxies:'),t.includes('proxy-groups:'),t.includes('rules:')]})()");
+    assert.equal(downloaded[0],200);if(nodes)assert.deepEqual(downloaded.slice(1),[true,false,false]);else assert.deepEqual(downloaded.slice(2),[true,true]);
+    await key('Escape',27);await closed();
+  };
+  for(let i=1;i<=5;i++){await click('.preset:nth-child('+i+') button');await expectCopy(i===1)}
+  await click('#new-address');await until('document.activeElement.matches(".editor input")');
+  await input('.editor input','测试平板');await submit();await expectCopy(true);
+  await until("document.activeElement.id==='new-address'");
+  await button('版本记录','.row');await until("document.querySelector('[role=dialog]')?.textContent.includes('版本记录')");
+  await button('撤销版本',sheet);await until("document.querySelectorAll('[role=dialog]').length===2");
+  await key('Escape',27);await until("document.querySelectorAll('[role=dialog]').length===1");await key('Escape',27);await closed();
+  await tab(2);await click('#new-source');await until('document.activeElement.matches(".editor input")');
+  await input('.editor input','仅用于验收');await input('.editor input[type=password]','invalid');await submit();
+  await until('!!document.querySelector(".editor [role=alert]")');
+  assert.equal(await js("document.querySelector('.editor input').value"),'仅用于验收');
+  await key('Escape',27);await closed();await until("document.activeElement.id==='new-source'");
+  await click('#new-source');await input('.editor input','临时故障源');await select('.editor select','subscription');
+  await input('.editor input[type=password]',process.env.HUB_UI_FAILED_SOURCE);await submit();
+  await closed();await until("document.querySelector('.feedback.error')?.textContent.includes('同步失败')");
+  const tempRow=()=>js("[...document.querySelectorAll('.row')].filter(e=>e.textContent.includes('临时故障源')).length");
+  assert.equal(await tempRow(),1);
+  await js("[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('临时故障源')).querySelector('button.danger').click()");
+  await button('移除来源',sheet);await closed();await until("!document.querySelector('.section .row')?.parentElement.textContent.includes('临时故障源')");
+  await click('#new-source');await input('.editor input','临时推送源');await select('.editor select','vps');await submit();await closed();
+  await until("!!document.querySelector('aside input[readonly]')");await button('已保存，隐藏密钥','aside');
+  await js("[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('临时推送源')).querySelector('button.danger').click()");
+  await button('移除来源',sheet);await closed();await idle();
+  await js("[...document.querySelectorAll('.row')].find(e=>e.querySelector('strong')?.textContent==='来源 a').querySelectorAll('button')[1].click()");
+  await input('.editor input[type=password]',new URL('/a',process.env.HUB_UI_FAILED_SOURCE).href);
+  await submit();await closed();await until("document.querySelector('.feedback')?.textContent.includes('已同步')");
+  await button('更换订阅地址');await until('document.activeElement.matches(".edit-source input[type=password]")');
+  await key('Escape',27);await closed();
+  await click('[data-task=nodes]');await until('document.querySelectorAll("details.asset").length===2');
+  await input('input[type=search]','不存在此名');await until('document.querySelectorAll("details.asset").length===0');
+  await button('清除筛选');await until('document.querySelectorAll("details.asset").length===2');
+  await click('.section .checkbox input');await until('document.querySelectorAll("details.asset").length===0');await click('.section .checkbox input');
+  await js("const sel=document.querySelector('.section select');sel.value=sel.options[1].value;sel.dispatchEvent(new Event('change',{bubbles:true}))");
+  await until('document.querySelectorAll("details.asset").length===1');
+  await tab(3);await button('添加规则');await until("document.querySelector('.section small')?.textContent==='未保存'");
+  await click('[data-task=lookup]');
   const lookup = 'form:has(input[placeholder="example.com"])';
-  await until(`document.querySelector('${lookup} button')?.disabled === false`);
-  await js(`(()=>{const e=document.querySelector('${lookup} input');e.value='example.net';e.dispatchEvent(new Event('input',{bubbles:true}));e.form.requestSubmit()})()`);
-  await until(`document.querySelector('${lookup} [role=status]')?.textContent.includes('连接结果：通过代理')`);
-  await click('.nav [role=tab]:nth-child(2)');
-  await until('document.querySelectorAll("details.asset").length===2');
-  await js(`[...document.querySelectorAll('button')].find(e=>e.textContent==='更换订阅地址').click()`);
-  await until('document.activeElement.matches(".edit-source input[type=password]")');
-  await cdp('Page.reload');
-  await until('document.querySelectorAll(".preset").length===5');
+  await input(lookup+' input','example.net');await button('查看匹配结果',lookup);
+  await until("document.querySelector('form [role=status]')?.textContent.includes('连接结果：通过代理')");
+  await input(lookup+' input','example.org');await until("!document.querySelector('form [role=status]')");
+  await click('[data-task=edit]');await button('撤回更改');await until("!document.querySelector('.section .rule')");
+  await click('[data-task=group]');await input('.section input[type=number]','61');await button('保存设置');await idle();await until("document.querySelector('.section button.primary').disabled");
+  await click('[data-task=external]');assert(await js("!!document.querySelector('input[type=url]')"));
+  await tab(4);await until("!!document.querySelector('.section time')");await button('清空记录');await button('取消',sheet);await closed();
+  await click('[data-task=tools]');assert.equal(await js("document.querySelectorAll('.section details').length"),2);
+  await js('history.back()');await until("location.hash==='#rules' && document.querySelector('.section h1')?.textContent==='分流规则'");
+  await js('history.forward()');await until("location.hash==='#ops' && document.querySelector('.section h1')?.textContent==='运行记录'");
+  await cdp('Page.reload');await until("location.hash==='#ops' && !!document.querySelector('.section time')");
   assert.equal(await js('document.documentElement.dataset.theme'),'dark');
+  for (const width of [320,390,768,1280]) {
+    await win(width,850);
+    await select('.top-actions select',width<768?'dark':'light');
+    for (const [i,name] of ['config','sources','rules','ops'].entries()) {
+      await tab(i+1);await idle();
+      assert(await js('document.documentElement.scrollWidth <= window.innerWidth+1'), 'overflow '+width+' '+name);
+      if([390,1280].includes(width))await capture(name+'-'+width);
+    }
+    await tab(2);await click('#new-source');await until("!!document.querySelector('.editor input')");
+    assert(await js("(()=>{const r=document.querySelector('.editor').getBoundingClientRect();return r.x>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1})()"));
+    if([390,1280].includes(width))await capture('add-'+width);
+    await key('Escape',27);await closed();
+  }
+  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});
+  assert.equal(await js("getComputedStyle(document.querySelector('.nav')).backdropFilter"),'none');
+  await cdp('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
+  assert.equal(await js("getComputedStyle(document.querySelector('.top-actions select')).appearance"),'auto');
   assert.deepEqual(issues,[]);
-  console.log('PASS: Chrome login, config copy fallback, rule lookup, source editing, theme and four responsive widths');
+  console.log('PASS: Chrome navigation, downloads for five devices, create, edit, failed sync, focus, rule drafts and query, tools, four widths and reduced glass effects');
 } finally {
   await cdp('Browser.close',{},'').catch(()=>child.kill());
   await exited;
