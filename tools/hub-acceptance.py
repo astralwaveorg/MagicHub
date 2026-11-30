@@ -76,7 +76,7 @@ def acceptance(work):
                 body = ruleset
             elif self.path == "/trace":
                 counters["via"] += 1
-                body = b"loc=ZZ\n"
+                body = b"loc=ZZ\nip=1.1.1.1\n"
             else:
                 status, body = 404, b"not found"
             self.send_response(status)
@@ -185,6 +185,7 @@ rules: ['MATCH,DIRECT']
             subprocess.run(["node", str(ROOT / "tools/hub-browser.mjs")], check=True,
                            env={**os.environ, "HUB_UI_ORIGIN": origin, "HUB_UI_PASSWORD": PASSWORD,
                                 "HUB_UI_FAILED_SOURCE": fixture_origin + "/b"})
+        assert all(n["Evidence"]["ExitFamily"] == "IPv4" for n in dashboard()["Nodes"] if not n["Reason"])
         nodes_channel = request("/api/channels", "POST", {"Preset": "openclash"})
         assert request("/api/channels", "POST", {"Preset": "openclash"})["URL"] == nodes_channel["URL"]
         nodes_body, headers = request(nodes_channel["URL"], raw=True, anon=True)
@@ -203,6 +204,10 @@ rules: ['MATCH,DIRECT']
             c = request("/api/channels", "POST", {"Preset": target})
             body, _ = request(c["URL"], raw=True, anon=True)
             assert b"proxy-groups:" in body and b"MATCH,PROXY" in body and b"DIRECT" not in body
+            if target == "stash":
+                assert body.splitlines()[0] == ("#SUBSCRIBED "+c["URL"]).encode()
+            else:
+                assert not body.startswith(b"#SUBSCRIBED")
             if target == "linux":
                 assert b"allow-lan: false" in body and b"bind-address: 127.0.0.1" in body
                 p = work / "linux.yaml"
@@ -228,7 +233,7 @@ rules: ['MATCH,DIRECT']
                   f"127.0.0.1:{chain_port}",fixture_origin + "/trace"])
         except subprocess.CalledProcessError as e:
             raise RuntimeError(chain_log.read_text()) from e
-        assert result == b"loc=ZZ\n"
+        assert result == b"loc=ZZ\nip=1.1.1.1\n"
         stop(chain_process)
         processes.remove(chain_process)
         stash = request("/api/channels", "POST", {"Preset": "stash", "Name": "independent"})
@@ -252,6 +257,10 @@ rules: ['MATCH,DIRECT']
         request(f"/api/channels/{stash['ID']}/versions/{base}", "DELETE")
         request(f"/api/channels/{stash['ID']}/rollback", "POST", {"Version": base}, expected=400)
         agent_token = request("/api/agent-token", "POST")["Token"]
+        request("/agent/v1/alerts", anon=True, expected=404)
+        alerts = request("/agent/v1/alerts", anon=True, headers={"Authorization": "Bearer "+agent_token})["Alerts"]
+        assert any(a["Kind"] == "sync" and a["Active"] for a in alerts)
+        assert all(set(a) == {"Kind","Active","Count","Since","Changed"} for a in alerts)
         agent = request("/agent/v1/status", anon=True, headers={"Authorization": "Bearer " + agent_token})
         assert "Channels" not in agent and "fixture-only" not in json.dumps(agent)
         from datetime import datetime, timezone
@@ -289,6 +298,9 @@ proxies:
         assert b"AllowedIPs = 0.0.0.0/0" not in wg_body
         assert b"tunnel" not in request(nodes_channel["URL"], raw=True, anon=True)[0]
         request("/api/sources/"+wg["ID"], "DELETE")
+        if os.getenv("HUB_WG_LIVE") == "1":
+            from wg_acceptance import verify
+            verify(request, dashboard)
         snapshot = work / "backup.sqlite"
         subprocess.run([BINARY, "backup", snapshot], env=env, check=True)
         request(f"/api/channels/{stash['ID']}", "DELETE")

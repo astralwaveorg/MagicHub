@@ -322,7 +322,7 @@ func ssURI(line string) (Proxy, bool) {
 	return Proxy{"name": name, "type": "ss", "server": server, "port": port, "cipher": cipher, "password": password}, true
 }
 
-const tlsBypassReason = "节点要求跳过 TLS 证书校验，未导入"
+const tlsBypassReason = "节点要求跳过 TLS 证书校验"
 
 // Providers often serialize their entire share form. Only discard settings
 // whose value is explicitly inactive for the selected transport.
@@ -613,7 +613,11 @@ func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
 		}
 		return doc.Proxies, rej, nil
 	}
-	s := strings.TrimSpace(string(b))
+	s := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "\ufeff"))
+	lower := strings.ToLower(s[:min(len(s), 128)])
+	if strings.HasPrefix(lower, "<html") || strings.HasPrefix(lower, "<!doctype html") {
+		return nil, rej, errors.New("来源返回了网页，请检查是否使用了订阅地址")
+	}
 	if b, e := decode64(s); e == nil {
 		s = strings.TrimSpace(string(b))
 	}
@@ -634,6 +638,14 @@ func splitNodes(b []byte) ([]Proxy, map[string]int, error) {
 		}
 	}
 	if len(nodes) == 0 {
+		if len(rej) == 1 {
+			for reason := range rej {
+				return nil, rej, errors.New(reason)
+			}
+		}
+		if len(rej) > 0 {
+			return nil, rej, errors.New("订阅中的节点均未导入，请查看各项原因")
+		}
 		return nil, rej, errors.New("上游未提供可识别节点")
 	}
 	return nodes, rej, nil

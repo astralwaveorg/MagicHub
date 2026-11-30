@@ -230,7 +230,7 @@ func probeHTTP(ctx context.Context, target string, proxy *url.URL) (observation,
 			region = v
 		}
 	}
-	if region == "" {
+	if region == "" || ip == "" {
 		return observation{}, errors.New("测试端点返回无法验证")
 	}
 	return observation{Region: region, IP: ip}, nil
@@ -291,11 +291,24 @@ func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) err
 		e := a.Evidence
 		now := time.Now().UTC()
 		e.Checked = now
+		e.LastFailure = ""
+		if err != nil {
+			switch err.Error() {
+			case "DNS 查询失败", "目标包含非公网地址", "测试端点无有效响应", "测试端点返回无法验证", "Mihomo 无法启动", "Mihomo 未就绪或不接纳该节点":
+				e.LastFailure = err.Error()
+			default:
+				e.LastFailure = "这次测试未完成"
+			}
+		}
 		switch {
 		case err == nil:
 			e.Status = "基础可达"
 			e.Failures = 0
 			e.ExitRegion = obs.Region
+			e.ExitFamily = "IPv4"
+			if addr, parseErr := netip.ParseAddr(obs.IP); parseErr == nil && addr.Is6() {
+				e.ExitFamily = "IPv6"
+			}
 			e.ExitKey = h.store.exitKey(obs.IP)
 			e.Until = now.Add(36 * time.Hour)
 			if obs.Service != "" {
@@ -332,6 +345,7 @@ func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) err
 				st.Assets[a.ID] = cur
 			}
 		}
+		st.ProbeDegraded = degraded
 		if degraded {
 			recent := false
 			for _, ev := range st.Events {
@@ -348,10 +362,23 @@ func (h *Hub) probeBatch(ctx context.Context, source, id string, budget int) err
 		return nil
 	})
 }
+
+// A failed source owns its retry timer. It should not have to wait for the
+// next full probe interval once its backoff expires.
+func sourceDue(s Source, now time.Time, interval time.Duration) bool {
+	if s.Kind != "subscription" {
+		return false
+	}
+	if !s.RetryAt.IsZero() {
+		return !now.Before(s.RetryAt)
+	}
+	return s.Checked.IsZero() || !now.Before(s.Checked.Add(interval))
+}
+
 func (h *Hub) schedule(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
-	var next time.Time
+	var nextProbe time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -363,21 +390,29 @@ func (h *Hub) schedule(ctx context.Context) {
 			continue
 		}
 		_ = h.store.change(func(st *State) error { h.publishAll(st); return nil })
-		if time.Now().Before(next) {
-			continue
-		}
 		select {
 		case h.work <- struct{}{}:
 		default:
 			continue
 		}
-		next = time.Now().Add(time.Duration(st.Settings.IntervalMinutes) * time.Minute)
-		for _, s := range st.Sources {
-			if s.Kind == "subscription" && !time.Now().Before(s.RetryAt) {
-				_ = h.syncSource(ctx, s.ID, s.Revision, nil, 0)
+		now := time.Now()
+		interval := time.Duration(st.Settings.IntervalMinutes) * time.Minute
+		for _, src := range st.Sources {
+			if sourceDue(src, now, interval) {
+				_ = h.syncSource(ctx, src.ID, src.Revision, nil, 0)
+			}
+			if ctx.Err() != nil {
+				break
 			}
 		}
-		_ = h.probeBatch(ctx, "", "", st.Settings.Budget)
+		if !now.Before(nextProbe) && ctx.Err() == nil {
+			err := h.probeBatch(ctx, st.Settings.ProbeSource, "", st.Settings.Budget)
+			// An empty installation has not spent any probe budget. Check again
+			// on the next tick after its first source arrives.
+			if err == nil {
+				nextProbe = time.Now().Add(interval)
+			}
+		}
 		<-h.work
 	}
 }

@@ -14,12 +14,14 @@ type Channel = { ID: string; Preset: string; Name: string; URL?: string; Ready: 
 type Source = { ID: string; Name: string; Kind: string; Status: string; Count: number; Checked: string; RetryAt: string; Excluded?: Record<string, number> }
 type ServiceEvidence = { Status: string; ReachableAt: string; ReachableUntil: string; QualifiedAt: string; QualifiedUntil: string }
 type Point = { ID: string; Name: string; Asset: string }
-type Node = { WireGuardReason: string; Points: { Point: string; Region: string; Reachable: boolean; At: string }[]; Reused?: { Source: string; At: string; Until: string }; ID: string; Source: string; Name: string; Protocol: string; Reason: string; StashReason: string; ObservedBy: string; Evidence: { Status: string; Checked: string; Until: string; ExitRegion: string; Service: ServiceEvidence } }
+type Node = { WireGuardReason: string; Points: { Point: string; Region: string; Reachable: boolean; At: string }[]; Reused?: { Source: string; At: string; Until: string }; ID: string; Source: string; Name: string; Protocol: string; Reason: string; StashReason: string; ObservedBy: string; Evidence: { Status: string; Checked: string; Until: string; ExitRegion: string; ExitFamily:string; LastFailure:string; Service: ServiceEvidence } }
 type Rule = { Kind: string; Value: string; Policy: string }
 type Ruleset = { ID: string; Name: string; SHA256: string; License: string; Policy: string }
-type Settings = { IntervalMinutes: number; Budget: number; GroupSource: string; GroupProtocol: string; ServiceProbe: boolean }
+type Settings = { IntervalMinutes: number; Budget: number; GroupSource: string; GroupProtocol: string; ProbeSource:string; ServiceProbe: boolean }
 type Version = { ID: string; At: string; Digest: string; Revoked: boolean; Safe: boolean; Active: boolean }
-type Info = { Sources: Source[] | null; Nodes: Node[] | null; Presets: Preset[]; Channels: Channel[] | null; Rules: Rule[] | null; Points: Point[]; RuleSets: Ruleset[]; Settings: Settings; Revision: string }
+type Incident = {Kind:'sync'|'probe'|'delivery';Active:boolean;Count:number;Since:string;Changed:string}
+const incidentNames = {sync:'来源同步失败',probe:'节点测试暂时异常',delivery:'配置没有可用节点'}
+type Info = { Alerts:Incident[]; Sources: Source[] | null; Nodes: Node[] | null; Presets: Preset[]; Channels: Channel[] | null; Rules: Rule[] | null; Points: Point[]; RuleSets: Ruleset[]; Settings: Settings; Revision: string }
 type Feed = { Page: number; Total: number; Events: { At: string; Action: string; Detail: string }[] }
 type Inquiry = { Layer: string; Rule: string; Policy: string; Action: string; Candidates: number }
 const pages:Record<string,string>={configs:'配置',sources:'来源与节点',rules:'分流规则',ops:'运行记录'}
@@ -76,7 +78,8 @@ async function exportTunnel(id:string){
   }, '请在浏览器的下载列表中查看隧道配置。')
 }
 const probeScope = ref(''), search = ref('')
-const settings = ref<Settings>({ IntervalMinutes:60, Budget:20, GroupSource:'', GroupProtocol:'', ServiceProbe:false })
+const settings = ref<Settings>({ IntervalMinutes:60, Budget:20, GroupSource:'', GroupProtocol:'', ProbeSource:'', ServiceProbe:false })
+const scheduledCount=computed(()=>nodes.value.filter(n=>n.Protocol!=='wireguard' && (!settings.value.ProbeSource || n.Source===settings.value.ProbeSource)).length)
 const draft = ref({ Preset:'openclash', Name:'', Group:'', Strategy:'fallback', Display:'original', Entry:'', Exit:'' })
 const copy = ref(''), copyOpen = ref(false), copyReady = ref(true), copyField = ref<HTMLInputElement>()
 const versionOpen = ref(false), dangerOpen = ref(false)
@@ -138,8 +141,13 @@ async function load(reset=false) {
 async function recordUse(c:Channel,stage:string) {
   await run(async()=>{await api('/api/channels/'+c.ID+'/receipt','POST',{Version:c.Version,Stage:stage});await load()},'已保存本版配置的使用记录。')
 }
-function refreshUsage(event:Event) {
-  if((event.currentTarget as HTMLDetailsElement).open && !busy.value) void run(()=>load())
+async function refreshUsage(event:Event,c:Channel) {
+  if(!(event.currentTarget as HTMLDetailsElement).open) return
+  const previous=c.Receipt
+  try {
+    const receipt=await api<{Version:string;Stage:string}>('/api/channels/'+c.ID+'/receipt')
+    if(c.Version===receipt.Version && c.Receipt===previous) c.Receipt=receipt.Stage
+  } catch { if(authenticated.value && channels.value.includes(c) && !c.Revoked) error.value='未能刷新下载记录，请稍后再展开。' }
 }
 async function loadEvents(target=1) {feed.value=await api<Feed>('/api/events?page='+target)}
 async function enter() {
@@ -351,7 +359,7 @@ function changePage(tab:string|number){
                 <button class="primary copy-config" :disabled="busy || (!!c && !c.URL)" @click="c ? c.URL && copyValue(c.URL,c.Ready) : issue(device.ID)"><HubIcon name="copy"/>{{ device.Target==='nodes'?'复制纯节点地址':'复制配置地址' }}</button>
                 <a v-if="c?.Ready && c.URL" class="button" :href="c.URL" download>下载 YAML</a>
               </div>
-              <details v-if="c" class="config-tools" @toggle="refreshUsage"><summary>管理地址</summary><div class="actions">
+              <details v-if="c" class="config-tools" @toggle="refreshUsage($event,c)"><summary>管理地址</summary><div class="actions">
                 <template v-if="c.Ready">
                   <span class="field-help">{{ c.Receipt==='used'?'已手动确认：代理可用':c.Receipt==='imported'?'已手动确认：设备已导入':c.Receipt==='downloaded'?'本版配置已下载，设备导入未确认':'本版配置暂无下载记录' }}</span>
                   <button v-if="c.Receipt==='downloaded'" :disabled="busy" @click="recordUse(c,'imported')">确认已在设备导入</button>
@@ -396,7 +404,8 @@ function changePage(tab:string|number){
           <details v-for="n in visibleNodes" :key="n.ID" class="asset">
             <summary><strong>{{ n.Name }}</strong><span>{{ n.Protocol }} · {{ n.Reason ? plain(n.Reason) : '已加入代理组' }}</span></summary>
             <p>来源：{{ sourceName(n.Source) }} · 编号：{{ n.ID.slice(0,6) }}</p>
-            <p v-if="n.Protocol!=='wireguard'">{{ plain(n.Evidence.Status || '未测试') }} · 出口地区：{{ n.Evidence.ExitRegion || '未知' }} · 测试时间：{{ date(n.Evidence.Checked) }} · 结果有效至：{{ date(n.Evidence.Until) }}</p>
+            <p v-if="n.Protocol!=='wireguard'">{{ plain(n.Evidence.Status || '未测试') }} · 出口地区：{{ n.Evidence.ExitRegion || '未知' }}{{ n.Evidence.ExitFamily ? '（'+n.Evidence.ExitFamily+'）' : '' }} · 测试时间：{{ date(n.Evidence.Checked) }} · 结果有效至：{{ date(n.Evidence.Until) }}</p>
+            <p v-if="n.Evidence.LastFailure">上次测试未通过：{{ n.Evidence.LastFailure }}</p>
             <p v-if="n.Protocol!=='wireguard'">{{ plain(n.ObservedBy) }}</p>
             <div v-if="data?.Settings.ServiceProbe && n.Protocol!=='wireguard'" class="stack">
               <p>Wikipedia 首页：{{ validUntil(n.Evidence.Service.ReachableUntil) ? '可访问' : (n.Evidence.Service.Status ? '结果未知或已过期' : '未测试') }}。设备测试：{{ validUntil(n.Evidence.Service.QualifiedUntil) ? '已确认，有效至 '+date(n.Evidence.Service.QualifiedUntil) : '未确认或已过期' }}。</p>
@@ -418,13 +427,15 @@ function changePage(tab:string|number){
         <TaskSwitch v-model="rulesView" label="规则任务" :options="{edit:'我的规则',lookup:'匹配查询',group:'代理组',external:'外部规则集'}"/>
         <form v-if="rulesView==='group'" class="panel stack" @submit.prevent="run(async()=>{await api('/api/settings','PUT',settings);await load()},'代理组和测试设置已保存。')">
           <h2>代理组和自动测试</h2><p>通过连接测试的节点才会加入代理组。没有可用节点时，需要代理的连接会被拒绝。</p>
-          <div class="fields"><label>允许的来源<select v-model="settings.GroupSource"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
+          <div class="fields"><label>允许的来源<select v-model="settings.GroupSource"><option value="">所有来源</option><option v-if="settings.GroupSource && !sources.some(s=>s.ID===settings.GroupSource)" :value="settings.GroupSource">原来源已移除（不再入组）</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <label>允许的协议<select v-model="settings.GroupProtocol"><option value="">所有协议</option><option v-for="p in ['ss','trojan','vless','vmess','hysteria2']" :key="p">{{ p }}</option></select></label>
+            <label>自动测试哪些来源<select v-model="settings.ProbeSource"><option value="">所有来源</option><option v-if="settings.ProbeSource && !sources.some(s=>s.ID===settings.ProbeSource)" :value="settings.ProbeSource">原来源已移除（暂停测试）</option><option v-for="s in sources.filter(s=>s.Kind!=='wireguard')" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
             <label>测试间隔（分钟）<input v-model.number="settings.IntervalMinutes" type="number" min="5" max="1440" required></label>
             <label>每次最多测几个节点<input v-model.number="settings.Budget" type="number" min="1" max="30" required></label>
           </div>
           <label class="checkbox"><input v-model="settings.ServiceProbe" type="checkbox" aria-describedby="service-help">测试 Wikipedia 首页</label>
           <p id="service-help" class="field-help">每个待测节点会额外请求一次 Wikipedia 首页。「用设备已验证的节点（VERIFIED）」还要求有效的设备测试结果。此测试不验证其他网站或账号。</p>
+          <p class="field-help">范围内有 {{ scheduledCount }} 个可测节点，本轮最多测试 {{ Math.min(scheduledCount,Math.max(0,settings.Budget || 0)) }} 个。优先测试未测或最久未测的节点。</p>
           <div class="actions"><button class="primary" :disabled="busy || !dirtySettings">保存设置</button><template v-if="dirtySettings"><button type="button" :disabled="busy" @click="resetSettings">撤回更改</button><small>未保存</small></template></div>
         </form>
         <form v-if="rulesView==='edit'" class="panel stack" @submit.prevent="saveRules">
@@ -465,7 +476,11 @@ function changePage(tab:string|number){
       <TabsContent value="ops" class="section">
         <div class="heading"><h1>运行记录</h1><span>站点版本：<code>{{ data?.Revision?.slice(0,12) }}</code></span></div>
         <TaskSwitch v-model="opsView" label="运维任务" :options="{events:'操作记录',tools:'工具与密钥'}"/>
-        <div class="notice" v-if="sources.some(s=>!s.RetryAt.startsWith('0001'))"><strong>有来源未能同步。若此前同步成功，现有节点会保留。</strong> <button class="link" @click="sourceView='list';changePage('sources')">查看同步结果</button></div>
+        <section v-if="data?.Alerts?.length" class="panel stack"><h2>故障与恢复</h2>
+          <div v-for="a in data.Alerts" :key="a.Kind" class="row"><div><strong>{{ a.Active ? incidentNames[a.Kind] : '已恢复：'+incidentNames[a.Kind] }}</strong>
+            <p>{{ date(a.Changed) }}{{ a.Active && a.Kind!=='probe' ? ' · 影响 '+a.Count+(a.Kind==='sync'?' 个来源':' 个配置') : '' }}</p></div>
+            <button v-if="a.Active" class="link" @click="sourceView=a.Kind==='sync'?'list':'nodes';changePage('sources')">{{ a.Kind==='sync'?'查看同步结果':'查看节点测试' }}</button>
+          </div></section>
         <div v-if="opsView==='events'" class="panel stack"><h2>最近操作</h2>
           <div v-for="(e,i) in feed?.Events" :key="i" class="row"><div><strong>{{ plain(e.Action) }}</strong><p v-if="e.Detail">{{ plain(e.Detail) }}</p></div><time :datetime="e.At">{{ date(e.At) }}</time></div>
           <p v-if="feed && !feed.Events.length">暂无运行记录。</p>

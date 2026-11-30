@@ -23,13 +23,14 @@ import (
 
 type Proxy map[string]any
 type Evidence struct {
-	Checked    time.Time
-	Until      time.Time
-	Failures   int
-	Status     string
-	ExitRegion string
-	ExitKey    string
-	Service    ServiceEvidence
+	Checked                 time.Time
+	Until                   time.Time
+	Failures                int
+	Status                  string
+	ExitRegion              string
+	ExitFamily, LastFailure string
+	ExitKey                 string
+	Service                 ServiceEvidence
 }
 type ServiceEvidence struct {
 	ReachableAt, ReachableUntil, QualifiedAt, QualifiedUntil time.Time
@@ -91,11 +92,13 @@ type Event struct {
 	Action, Detail string
 }
 type Settings struct {
-	IntervalMinutes, Budget    int
-	GroupSource, GroupProtocol string
-	ServiceProbe               bool
+	IntervalMinutes, Budget                 int
+	GroupSource, GroupProtocol, ProbeSource string
+	ServiceProbe                            bool
 }
 type State struct {
+	Incidents      map[string]Incident
+	ProbeDegraded  bool
 	Password       []byte
 	Bootstrap      string
 	BootstrapUntil time.Time
@@ -269,6 +272,7 @@ func (s *Store) change(f func(*State) error) error {
 	if err = f(&st); err != nil {
 		return err
 	}
+	reconcileIncidents(&st, time.Now().UTC())
 	p, err = json.Marshal(st)
 	if err != nil {
 		return err

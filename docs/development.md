@@ -26,3 +26,12 @@ docker compose -p magichub-acceptance -f ops/acceptance.yml down
 - `ops/` 包含正式和测试容器配置。验收用镜像在同一候选之上加 Python 测试工具，生产镜像不包含这些工具。
 
 生产依赖 OmniSub 自有实例的 `/sub` 并使用固定镜像摘要；Hub 只交给它已校验的节点内容，在独立无公网的容器网络中完成转换。继续扩展协议时，先更新输入字段白名单，再用真实转换输出核验连接字段。需要平台特化的字段须给出适配与反例，不能在比较前删掉无法理解的字段。默认不接纳关闭 TLS 验证的节点。设计取舍见 [ADR 002](decisions/002-first-service.md)。
+
+验证原生 WireGuard 导出时，可单独运行双端握手验收。需要支持 WireGuard 的 Linux Docker 内核。两端在一次性内部网络中运行，仅有各自网络空间的权限，不使用宿主机网络、生产来源或现有隧道。
+
+```sh
+docker build -f ops/wireguard-test.Dockerfile -t magichub-wg-acceptance .
+HUB_WG_LIVE=1 python3 tools/hub-acceptance.py
+```
+
+脚本生成临时密钥、从 Hub 下载配置，用 `wg-quick` 原样导入，同时检查非零握手时间和经隧道到达对端的实际流量。结束时删除两个容器和内部网络。

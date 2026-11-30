@@ -13,6 +13,23 @@ import (
 )
 
 func (h *Hub) operations(m *http.ServeMux) {
+	m.HandleFunc("GET /api/channels/{id}/receipt", func(w http.ResponseWriter, r *http.Request) {
+		st, e := h.store.read()
+		if e != nil {
+			respond(w, e)
+			return
+		}
+		c, ok := st.Channels[r.PathValue("id")]
+		if !ok || c.Revoked {
+			failure(w, 404, "地址已撤销或不存在")
+			return
+		}
+		stage := ""
+		if c.Version == c.ReceiptVersion {
+			stage = c.ReceiptStage
+		}
+		reply(w, 200, map[string]string{"Version": c.Version, "Stage": stage})
+	})
 	m.HandleFunc("POST /api/channels/{id}/receipt", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Version, Stage string }
 		if !decode(w, r, &in) {
@@ -178,7 +195,12 @@ func (h *Hub) operations(m *http.ServeMux) {
 			}
 		}
 		respond(w, h.store.change(func(st *State) error {
-			if in.GroupSource != "" {
+			if in.ProbeSource != "" && in.ProbeSource != st.Settings.ProbeSource {
+				if _, ok := st.Sources[in.ProbeSource]; !ok {
+					return bad("自动测试来源不存在")
+				}
+			}
+			if in.GroupSource != "" && in.GroupSource != st.Settings.GroupSource {
 				if _, ok := st.Sources[in.GroupSource]; !ok {
 					return bad("来源过滤无效")
 				}
@@ -396,10 +418,13 @@ func restore(dir, file string) error {
 		st.AgentHash = ""
 		st.Points = nil
 		st.Receipts = nil
+		st.Incidents = nil
+		st.ProbeDegraded = false
 		st.Bootstrap = ""
 		st.Sources = map[string]Source{}
 		st.Assets = map[string]Asset{}
 		st.Settings.GroupSource = ""
+		st.Settings.ProbeSource = ""
 		for id, c := range st.Channels {
 			c.Revoked = true
 			c.Version = ""

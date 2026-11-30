@@ -213,6 +213,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, agent bool) {
 			sets[i].URL = ""
 			sets[i].Payload = nil
 		}
+		data["Alerts"] = recentIncidents(st, time.Now())
 		data["Presets"] = presets
 		points := []map[string]string{}
 		for _, p := range st.Points {
@@ -551,6 +552,7 @@ func (h *Hub) routes() http.Handler {
 	m.HandleFunc("GET /d/{id}/{token}/config.yaml", h.download)
 	m.HandleFunc("GET /d/{id}/{token}/rules/{name}", h.download)
 	m.HandleFunc("POST /push/{id}", h.push)
+	m.HandleFunc("GET /agent/v1/alerts", h.agentAlerts)
 	m.HandleFunc("GET /agent/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		st, e := h.store.read()
 		if e != nil {

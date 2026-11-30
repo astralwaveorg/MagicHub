@@ -298,6 +298,11 @@ func build(st *State, c Channel, public string, token string, now time.Time) ([]
 		}
 	}
 	b, e := yaml.Marshal(doc)
+	if e == nil && p.Target == "stash" {
+		// Stash treats the first line as its update source. Use only this
+		// channel's revocable address, never the upstream subscription.
+		b = append([]byte("#SUBSCRIBED "+public+"/d/"+c.ID+"/"+token+"/config.yaml\n"), b...)
+	}
 	return b, sets, assets, e
 }
 func (h *Hub) publishAll(st *State) {
