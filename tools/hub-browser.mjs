@@ -70,9 +70,14 @@ try {
   await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Network.enable');
   await win(1360,880);await cdp('Page.navigate',{url:url.href});
   await until('!!document.querySelector("input[type=password]")');
+  assert.equal(await js('document.documentElement.dataset.theme'),'dark');
+  await click('#theme-toggle');await cdp('Page.reload');await until("!!document.querySelector('input[type=password]')");
+  assert.equal(await js('document.querySelector("#theme-toggle").ariaLabel'),'切换到深色模式');
+  await js("localStorage.setItem('mh-theme','system')");await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
+  await cdp('Page.reload');await until("!!document.querySelector('input[type=password]')");
+  assert.equal(await js('document.documentElement.dataset.theme'),'dark');
   await js(`(()=>{const el=document.querySelector('input[type=password]');el.value=${JSON.stringify(process.env.HUB_UI_PASSWORD)};el.dispatchEvent(new Event('input',{bubbles:true}));el.form.requestSubmit()})()`);
-  await until('document.querySelectorAll(".preset").length===5');
-  await select('.top-actions select','dark');
+  await until('document.querySelectorAll(".device-option").length===5');
   assert.equal(await js('document.documentElement.dataset.theme'),'dark');
   await cdp('Browser.setPermission',{permission:{name:'clipboard-write'},setting:'denied',origin:url.origin},'');
   const sheet='[role=dialog][data-state=open]';
@@ -82,18 +87,32 @@ try {
   const tab=async(n)=>{await click('.nav [role=tab]:nth-child('+n+')');await until("document.querySelector('.nav [role=tab]:nth-child("+n+")').getAttribute('aria-selected')==='true'")};
   const closed=()=>until('!document.querySelector("[role=dialog]")');
   const submit=()=>click(sheet+' .primary');
-  const idle=()=>until('!document.querySelector(".top-actions button")?.disabled');
+  const idle=()=>until('!document.querySelector(".top-actions .plain")?.disabled');
   const expectCopy=async(nodes=false)=>{
     await until('!!document.querySelector("[role=dialog] input[readonly]")');
     const downloaded=await js("(async()=>{const r=await fetch(document.querySelector('[role=dialog] input').value);const t=await r.text();return [r.status,t.startsWith('proxies:'),t.includes('proxy-groups:'),t.includes('rules:')]})()");
     assert.equal(downloaded[0],200);if(nodes)assert.deepEqual(downloaded.slice(1),[true,false,false]);else assert.deepEqual(downloaded.slice(2),[true,true]);
     await key('Escape',27);await closed();
   };
-  for(let i=1;i<=5;i++){await click('.preset:nth-child('+i+') button');await expectCopy(i===1)}
+  const choose=async id=>{await click('.device-option:has(input[value="'+id+'"])');await until("document.querySelector('.device-option input:checked').value==="+JSON.stringify(id))};
+  const issued=()=>js("fetch('/api/dashboard').then(r=>r.json()).then(s=>(s.Channels||[]).length)");
+  const before=await issued();await choose('stash');await choose('linux');assert.equal(await issued(),before,'viewing a device must not issue an address');
+  for(const id of ['openclash','stash','windows','android','linux']){
+    await choose(id);await click('.config-row .copy-config');await expectCopy(id==='openclash');await idle();
+  }
+  await choose('stash');
   await click('#new-address');await until('document.activeElement.matches(".editor input")');
-  await input('.editor input','测试平板');await submit();await expectCopy(true);
+  assert.equal(await js("document.querySelector('.editor select').value"),'stash');
+  await input('.editor input','测试平板');await submit();await expectCopy(false);
   await until("document.activeElement.id==='new-address'");
-  await button('版本记录','.row');await until("document.querySelector('[role=dialog]')?.textContent.includes('版本记录')");
+  assert.equal(await js("document.querySelectorAll('.config-row').length"),2);await choose('openclash');
+  assert.equal(await js("document.querySelector('#config-heading').textContent"),'OpenClash 配置');
+  assert.equal(await js("document.querySelectorAll('.config-row').length"),1);assert(!await js("document.querySelector('#device-configs').textContent.includes('测试平板')"));
+  await choose('stash');await click('.config-row:nth-child(2) .config-tools summary');await button('撤销地址','.config-row:nth-child(2)');
+  await button('撤销地址',sheet);await closed();await idle();await until("document.querySelectorAll('.config-row').length===1");
+  await click('.revoked-configs summary');assert(await js("document.querySelector('.revoked-configs').textContent.includes('测试平板')"));
+  await choose('openclash');assert(!await js("!!document.querySelector('.revoked-configs')"));
+  await click('.config-tools summary');await button('版本记录','.config-row');await until("document.querySelector('[role=dialog]')?.textContent.includes('版本记录')");
   await button('撤销版本',sheet);await until("document.querySelectorAll('[role=dialog]').length===2");
   await key('Escape',27);await until("document.querySelectorAll('[role=dialog]').length===1");await key('Escape',27);await closed();
   await tab(2);await click('#new-source');await until('document.activeElement.matches(".editor input")');
@@ -140,7 +159,7 @@ try {
   assert.equal(await js('document.documentElement.dataset.theme'),'dark');
   for (const width of [320,390,768,1280]) {
     await win(width,850);
-    await select('.top-actions select',width<768?'dark':'light');
+    if(await js('document.documentElement.dataset.theme')!==(width<768?'dark':'light'))await click('#theme-toggle');
     for (const [i,name] of ['config','sources','rules','ops'].entries()) {
       await tab(i+1);await idle();
       assert(await js('document.documentElement.scrollWidth <= window.innerWidth+1'), 'overflow '+width+' '+name);
@@ -154,7 +173,8 @@ try {
   await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});
   assert.equal(await js("getComputedStyle(document.querySelector('.nav')).backdropFilter"),'none');
   await cdp('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
-  assert.equal(await js("getComputedStyle(document.querySelector('.top-actions select')).appearance"),'auto');
+  await tab(2);await click('#new-source');
+  assert.equal(await js("getComputedStyle(document.querySelector('.editor select')).appearance"),'auto');await key('Escape',27);await closed();
   assert.deepEqual(issues,[]);
   console.log('PASS: Chrome navigation, downloads for five devices, create, edit, failed sync, focus, rule drafts and query, tools, four widths and reduced glass effects');
 } finally {

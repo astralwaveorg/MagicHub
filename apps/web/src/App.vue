@@ -30,7 +30,7 @@ function openEditor(mode:'add'|'edit'|'custom',event:Event) {
   editorTrigger.value=event.currentTarget as HTMLElement
   error.value='';message.value=''
   if(mode==='add') sourceForm.value={Name:'',Kind:'subscription',Input:''}
-  if(mode==='custom') draft.value={Preset:'openclash',Name:'',Group:'',Strategy:'fallback',Display:'original',Entry:'',Exit:''}
+  if(mode==='custom') draft.value={Preset:selectedDevice.value,Name:'',Group:'',Strategy:'fallback',Display:'original',Entry:'',Exit:''}
   editor.value=mode
 }
 function closeEditor(){
@@ -43,6 +43,18 @@ const data = ref<Info>(), versionList = ref<Version[]>([]), versionChannel = ref
 const sources = computed(() => data.value?.Sources || []), nodes = computed(() => data.value?.Nodes || [])
 const eligibleCount = computed(() => nodes.value.filter(n=>!n.Reason).length)
 const channels = computed(() => data.value?.Channels || [])
+const selectedDevice=ref('openclash')
+const devices=computed(()=>(data.value?.Presets || []).map(p=>{
+  const [platform,app]=p.Name.split(' · ')
+  return {...p,platform:app?platform:'',app:app || p.Name,format:p.Target==='nodes'?'Mihomo 纯节点':p.Target==='stash'?'Stash 完整配置':'Mihomo 完整配置'}
+}))
+const device=computed(()=>devices.value.find(p=>p.ID===selectedDevice.value) || devices.value[0])
+const deviceChannels=computed(()=>channels.value.filter(c=>c.Preset===device.value?.ID).sort((a,b)=>a.Name.localeCompare(b.Name,'zh-CN',{numeric:true}) || a.ID.localeCompare(b.ID)))
+const activeConfigs=computed<Array<Channel|null>>(()=>{
+  const active=deviceChannels.value.filter(c=>!c.Revoked)
+  return [active.find(c=>!c.Name) || null,...active.filter(c=>c.Name)]
+})
+const revokedConfigs=computed(()=>deviceChannels.value.filter(c=>c.Revoked))
 const sourceForm = ref({ Name:'', Kind:'subscription', Input:'' }), fileField = ref<HTMLInputElement>()
 const changeInput = ref(''), changeId = ref(''), replacementField = ref<HTMLInputElement|HTMLTextAreaElement>()
 const pushSecret = ref(''), pushId = ref(''), agentSecret = ref('')
@@ -80,14 +92,16 @@ async function receipt(id:string, verified:boolean) {
 }
 const kinds: Record<string, string> = { subscription:'订阅地址', manual:'节点链接或文件', vps:'自建 VPS 推送', wireguard:'WireGuard 隧道' }
 const editingSource = computed(() => sources.value.find(s=>s.ID===changeId.value))
-const theme = ref(localStorage.getItem('mh-theme') || 'system')
+const theme = ref(document.documentElement.dataset.theme==='light'?'light':'dark')
+const themeAction=computed(()=>theme.value==='dark'?'切换到浅色模式':'切换到深色模式')
 const visibleNodes = computed(() => {
   const query = search.value.trim().toLowerCase()
   return nodes.value.filter(n => (!probeScope.value || n.Source===probeScope.value) && (!excludedOnly.value || !!n.Reason) && (n.Name+' '+n.Protocol+' '+n.Evidence.ExitRegion).toLowerCase().includes(query))
 })
-function setTheme() {
+function toggleTheme() {
+  theme.value=theme.value==='dark'?'light':'dark'
   document.documentElement.dataset.theme = theme.value
-  localStorage.setItem('mh-theme', theme.value)
+  try{localStorage.setItem('mh-theme', theme.value)}catch{/* 当前页面仍可切换主题。 */}
 }
 function date(iso: string) {
   if (!iso || iso.startsWith('0001')) return '未记录'
@@ -141,7 +155,7 @@ function readRoute(){
  if(page.value!==next){page.value=next;message.value='';error.value='';if(next==='ops')feed.value=undefined}
  window.scrollTo(0,0)
 }
-onMounted(()=>{mobileLayout.addEventListener('change',layoutChanged);setTheme();readRoute();window.addEventListener('hashchange',readRoute);void enter()})
+onMounted(()=>{mobileLayout.addEventListener('change',layoutChanged);readRoute();window.addEventListener('hashchange',readRoute);void enter()})
 onUnmounted(()=>{window.removeEventListener('hashchange',readRoute);mobileLayout.removeEventListener('change',layoutChanged)})
 watch([page,authenticated,busy],()=>{if(authenticated.value && page.value==='ops' && !feed.value && !busy.value && !error.value)void run(()=>loadEvents())})
 watch([explainHost,explainChannel,data],()=>{hit.value=undefined})
@@ -150,7 +164,7 @@ const dirtySettings=computed(()=>!!data.value && JSON.stringify(settings.value)!
 function resetRules(){rules.value=(data.value?.Rules || []).map(r=>({...r}))}
 function resetSettings(){if(data.value)settings.value={...data.value.Settings}}
 
-function forgetSecrets(){closeEditor();showPassword.value=false;feed.value=undefined;hit.value=undefined;versionOpen.value=false;dangerOpen.value=false;versionList.value=[];versionChannel.value=undefined;password.value='';token.value='';copy.value='';copyOpen.value=false;pushSecret.value='';agentSecret.value='';pointSecret.value=undefined;changeInput.value='';sourceForm.value.Input=''}
+function forgetSecrets(){selectedDevice.value='openclash';closeEditor();showPassword.value=false;feed.value=undefined;hit.value=undefined;versionOpen.value=false;dangerOpen.value=false;versionList.value=[];versionChannel.value=undefined;password.value='';token.value='';copy.value='';copyOpen.value=false;pushSecret.value='';agentSecret.value='';pointSecret.value=undefined;changeInput.value='';sourceForm.value.Input=''}
 async function login(){
   await run(async()=>{
     if (setup.value && !validNewPassword(password.value)) throw new Error(`密码${passwordHint}`)
@@ -231,7 +245,7 @@ async function issue(preset:string, custom=false){
   const trigger=custom?editorTrigger.value:activeControl()
   await run(async()=>{
     const c=await api<{URL:string;Ready:boolean}>('/api/channels','POST',custom?draft.value:{Preset:preset})
-    if (custom) {closeEditor();await nextTick()}
+    if (custom) {selectedDevice.value=preset;closeEditor();await nextTick()}
     await copyValue(c.URL,c.Ready,trigger)
     try{await load()}catch{throw new Error('地址已创建。请刷新页面查看地址列表。')}
   })
@@ -276,7 +290,7 @@ function changePage(tab:string|number){
   <a class="skip" href="#main-content" @click.prevent="focusMain">跳到主要内容</a>
   <header class="topbar">
     <a href="/" class="brand" aria-label="MagicHub 首页"><img class="wordmark light" src="/brand/logo-light.svg" alt="MagicHub"><img class="wordmark dark" src="/brand/logo-dark.svg" alt="MagicHub"></a>
-    <div class="top-actions"><label><span class="sr-only">主题</span><select v-model="theme" @change="setTheme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><button v-if="authenticated" class="plain" :disabled="busy" @click="logout">退出登录</button></div>
+    <div class="top-actions"><button id="theme-toggle" type="button" :aria-label="themeAction" :title="themeAction" @click="toggleTheme"><HubIcon :name="theme==='dark'?'sun':'moon'"/></button><button v-if="authenticated" class="plain" :disabled="busy" @click="logout">退出登录</button></div>
   </header>
   <main id="main-content" tabindex="-1">
     <div v-if="authenticated && !initial && !editor && !dangerOpen && !versionOpen && !copyOpen && (busy || error || message)" class="feedback-wrap"><p v-if="error" class="feedback error" role="alert">{{ error }}</p>
@@ -300,35 +314,46 @@ function changePage(tab:string|number){
       </TabsList>
 
       <TabsContent value="configs" class="section">
-        <div class="heading"><h1>为设备获取配置</h1><button class="secondary" id="new-address" :disabled="busy" @click="openEditor('custom',$event)"><HubIcon name="add"/>新建独立地址</button></div>
+        <div class="heading"><h1>设备配置</h1><span class="pill">{{ eligibleCount }} 个节点可入组</span></div>
         <p v-if="!sources.length" class="notice">还没有节点来源。 <button class="link" @click="openEditor('add',$event)">添加来源</button></p>
         <p v-else-if="!nodes.length" class="notice">还没有导入节点。 <button class="link" @click="sourceView='list';changePage('sources')">查看同步结果</button></p>
         <p v-else-if="!eligibleCount" class="notice">暂时没有节点可用于代理。 <button class="link" @click="sourceView='nodes';changePage('sources')">测试节点或查看原因</button></p>
-        <div class="collection-title"><h2>设备配置</h2><span class="pill">{{ eligibleCount }} 个节点可入组</span></div>
-        <div class="presets">
-          <article v-for="p in data?.Presets" :key="p.ID" class="panel preset">
-            <span class="device-symbol" :data-device="p.ID"><HubIcon :name="p.ID"/></span><span class="eyebrow">{{ p.Target === 'nodes' ? 'Mihomo 纯节点' : p.Target === 'stash' ? 'Stash 完整配置' : 'Mihomo 完整配置' }}</span>
-            <h2>{{ p.Name }}</h2>
-            <details class="advanced device-guide"><summary>使用方法</summary><p>{{ p.Help }}</p><template v-if="p.ID==='linux'">
-              <p>把下载的文件保存为 <code>config.yaml</code>。</p>
-              <ol><li>检查配置：<code>mihomo -t -f config.yaml</code></li><li>启动 Mihomo：<code>mihomo -f config.yaml</code></li></ol></template>
-            </details>
-            <button class="primary" :disabled="busy" @click="issue(p.ID)"><HubIcon name="copy"/>{{ p.Target === 'nodes' ? '复制纯节点地址' : '复制配置地址' }}</button>
-          </article>
-        </div>
-        <div class="panel">
-          <h2>我的配置地址</h2><p v-if="!channels.length">从上方选一个应用并复制地址。无需登记设备。</p>
-          <div v-for="c in channels" :key="c.ID" class="row">
-            <div><strong>{{ configName(c) }}</strong><p>{{ c.Revoked ? '已撤销' : c.Ready ? `可下载（${c.Count ?? 0} 个节点）` : '暂无可下载的配置' }}{{ c.Hold && !c.Revoked ? ' · 已暂停自动更新' : '' }}</p><p v-if="c.Ready && !c.Revoked">设备是否已导入：未确认</p></div>
-            <div class="actions" v-if="!c.Revoked">
-              <button v-if="c.URL" :disabled="busy" @click="copyValue(c.URL,c.Ready)">复制地址</button>
-              <a v-if="c.Ready" class="button" :href="c.URL" download>下载 YAML</a>
-              <button :disabled="busy" @click="history(c)">版本记录</button>
-              <button class="danger" :disabled="busy" @click="ask('撤销地址',`撤销「${configName(c)}」的地址后，将无法用它下载配置或规则。请在设备上手动删除已导入的配置。`,async()=>{await api('/api/channels/'+c.ID,'DELETE');await load()},'地址已撤销。')">撤销地址</button>
-            </div>
+        <fieldset class="device-picker" :disabled="busy">
+          <legend>选择设备</legend>
+          <div class="device-options">
+            <label v-for="p in devices" :key="p.ID" class="device-option">
+              <input v-model="selectedDevice" type="radio" name="device" :value="p.ID" :aria-label="p.Name+'，查看配置'" @change="error='';message=''" aria-controls="device-configs">
+              <span class="device-choice"><HubIcon :name="p.ID"/><span><small>{{ p.platform==='家庭路由器'?'路由器':p.platform }}</small><strong>{{ p.app }}</strong></span></span>
+            </label>
           </div>
-        </div>
-
+        </fieldset>
+        <section v-if="device" id="device-configs" class="panel config-list" aria-labelledby="config-heading">
+          <div class="heading">
+            <div><h2 id="config-heading">{{ device.app }} 配置</h2><p>{{ device.format }}</p></div>
+            <button id="new-address" class="secondary" :disabled="busy" @click="openEditor('custom',$event)"><HubIcon name="add"/>新建独立地址</button>
+          </div>
+          <details :key="device.ID" class="advanced device-guide"><summary>{{ device.app }} 使用方法</summary>
+            <p>{{ device.Help }}</p><ol v-if="device.ID==='linux'"><li>保存为 <code>config.yaml</code>，运行 <code>mihomo -t -f config.yaml</code> 检查。</li><li>运行 <code>mihomo -f config.yaml</code> 启动。</li></ol>
+          </details>
+          <ul class="config-rows">
+            <li v-for="c in activeConfigs" :key="c?.Name ? c.ID : device.ID+'-default'" class="config-row">
+              <div><strong>{{ c?.Name || '默认配置' }}</strong>
+                <p>{{ !c ? '首次复制时生成地址' : c.Ready ? '可下载 · '+(c.Count ?? 0)+' 个节点' : '暂无可下载的配置' }}{{ c?.Hold ? ' · 已暂停自动更新' : '' }}</p>
+                <p v-if="c?.Ready && !c.Count">当前没有可用的代理节点。</p>
+              </div>
+              <div class="actions">
+                <button class="primary copy-config" :disabled="busy || (!!c && !c.URL)" @click="c ? c.URL && copyValue(c.URL,c.Ready) : issue(device.ID)"><HubIcon name="copy"/>{{ device.Target==='nodes'?'复制纯节点地址':'复制配置地址' }}</button>
+                <a v-if="c?.Ready && c.URL" class="button" :href="c.URL" download>下载 YAML</a>
+              </div>
+              <details v-if="c" class="config-tools"><summary>管理地址</summary><div class="actions">
+                <span v-if="c.Ready" class="field-help">设备是否已导入：未确认</span>
+                <button :disabled="busy" @click="history(c)">版本记录</button>
+                <button class="danger" :disabled="busy" @click="ask('撤销地址',`撤销「${configName(c)}」后，此地址不能再下载配置或规则。设备上已导入的配置需手动删除。`,async()=>{await api('/api/channels/'+c.ID,'DELETE');await load()},'地址已撤销。')">撤销地址</button>
+              </div></details>
+            </li>
+          </ul>
+          <details v-if="revokedConfigs.length" :key="device.ID+'-revoked'" class="revoked-configs"><summary>已撤销的地址（{{ revokedConfigs.length }}）</summary><ul><li v-for="c in revokedConfigs" :key="c.ID">{{ c.Name || '默认配置' }} · {{ c.ID.slice(0,6) }}</li></ul></details>
+        </section>
       </TabsContent>
 
       <TabsContent value="sources" class="section">

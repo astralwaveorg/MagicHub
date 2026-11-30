@@ -11,6 +11,8 @@ const paths:Record<string,string>={
  android:'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 7h6 M11 17h2',
  linux:'M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5',
  add:'M12 5v14 M5 12h14',copy:'M8 8h12v13H8z M5 16H3V3h12v2',
+ sun:'M12 2v2 M12 20v2 M2 12h2 M20 12h2 M4.9 4.9l1.45 1.45 M17.65 17.65l1.45 1.45 M4.9 19.1l1.45-1.45 M17.65 6.35l1.45-1.45 M16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0z',
+ moon:'M20.2 14.1A8.5 8.5 0 0 1 9.9 3.8 8.6 8.6 0 1 0 20.2 14.1z',
  close:'M6 6l12 12 M18 6L6 18', lock:'M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 14v3',
 }
 </script>
