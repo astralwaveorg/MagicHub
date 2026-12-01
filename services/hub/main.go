@@ -580,6 +580,7 @@ func (h *Hub) routes() http.Handler {
 	m.HandleFunc("POST /api/probe", h.probeRoute)
 	m.HandleFunc("POST /api/channels", h.channel)
 	h.operations(m)
+	h.templateRoutes(m)
 	m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
 			http.ServeFile(w, r, filepath.Join(h.web, "index.html"))

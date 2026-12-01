@@ -220,6 +220,26 @@ rules: ['MATCH,DIRECT']
                 p = work / "linux.yaml"
                 p.write_bytes(body)
                 subprocess.run([ENGINE, "-t", "-d", work, "-f", p], check=True, capture_output=True)
+        # Editing one client template leaves the provider and other clients unchanged.
+        linux=request("/api/channels","POST",{"Preset":"linux"})
+        unaffected=request(nodes_channel["URL"],raw=True,anon=True)[0]
+        base=request("/api/templates/linux")
+        template={"Base":base["Base"],"Text":"mixed-port: 8791\nproxy-groups: [{name: Work, type: select, proxies: [PROXY]}]\nrules: [\"DOMAIN-SUFFIX,team.example,Work\"]"}
+        preview=request("/api/templates/linux/preview","POST",template)
+        assert preview["Nodes"]==2 and preview["Active"]>=1 and preview["RuleOrder"][-2:]==["DOMAIN-SUFFIX,team.example,Work","MATCH,PROXY"] and "fixture-only" not in json.dumps(preview)
+        assert b"8791" not in request(linux["URL"],raw=True,anon=True)[0]
+        published=request("/api/templates/linux","PUT",template)
+        changed=request(linux["URL"],raw=True,anon=True)[0]
+        assert b"mixed-port: 8791" in changed and b"team.example,Work" in changed
+        trial=work/"edited.yaml";trial.write_bytes(changed)
+        subprocess.run([ENGINE,"-t","-d",work,"-f",trial],stdout=subprocess.DEVNULL,check=True)
+        request("/api/templates/linux","PUT",template,expected=400)
+        request("/api/templates/linux","PUT",{"Base":published["Base"],"Text":"proxy-providers: {external: {type: http}}"},expected=400)
+        assert request(linux["URL"],raw=True,anon=True)[0]==changed
+        assert request(nodes_channel["URL"],raw=True,anon=True)[0]==unaffected
+        request("/api/templates/openclash",expected=400)
+        assert request("/api/explain?host=team.example&id="+linux["ID"])["Layer"]=="设备模板"
+        request("/api/templates/linux","PUT",{"Base":published["Base"],"Text":""})
         chain = request("/api/channels", "POST", {"Preset": "linux", "Name": "chain acceptance", "Strategy": "select",
                 "Entry": next(n["ID"] for n in nodes if n["Source"]==a), "Exit": next(n["ID"] for n in nodes if n["Source"]==b)})
         request("/api/rules", "PUT", {"Rules": [

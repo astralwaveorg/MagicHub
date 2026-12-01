@@ -182,10 +182,14 @@ try {
   await input(lookup+' input','example.org');await until("!document.querySelector('form [role=status]')");
   await click('[data-task=edit]');await button('撤回更改');await until("!document.querySelector('.section .rule')");
   await click('[data-task=group]');await input('.section input[type=number]','61');await button('保存设置');await idle();await until("document.querySelector('.section button.primary').disabled");
+  await click('[data-task=templates]');await until("!!document.querySelector('.template-text')");
+  await button('填入示例');await button('预览');await until("document.querySelector('[aria-label=设备模板] [role=status]')?.textContent.includes('兼容')");
+  await button('发布模板');await until("document.querySelector('[aria-label=设备模板] [role=status]')?.textContent.includes('模板已')");
+  await button('使用内置模板');await button('预览');await until("document.querySelector('[aria-label=设备模板] [role=status]')?.textContent.includes('兼容')");await button('发布模板');await idle();
   await click('[data-task=external]');assert(await js("!!document.querySelector('input[type=url]')"));
   await tab(4);await until("!!document.querySelector('.section time')");await button('清空记录');await button('取消',sheet);await closed();
   await click('[data-task=tools]');assert.equal(await js("document.querySelectorAll('.section details').length"),2);
-  await js('history.back()');await until("location.hash==='#rules' && document.querySelector('.section h1')?.textContent==='分流规则'");
+  await js('history.back()');await until("location.hash==='#rules' && document.querySelector('.section h1')?.textContent==='模板与规则'");
   await js('history.forward()');await until("location.hash==='#ops' && document.querySelector('.section h1')?.textContent==='运行记录'");
   await cdp('Page.reload');await until("location.hash==='#ops' && !!document.querySelector('.section time')");
   assert.equal(await js('document.documentElement.dataset.theme'),'dark');

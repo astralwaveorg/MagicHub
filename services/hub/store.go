@@ -99,6 +99,7 @@ type Settings struct {
 	ServiceProbe, LimitPerInterval          bool
 }
 type State struct {
+	Templates      map[string]string `json:",omitempty"`
 	Incidents      map[string]Incident
 	ProbeDegraded  bool
 	Password       []byte

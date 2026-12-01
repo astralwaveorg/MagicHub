@@ -4,6 +4,7 @@ import {
   DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription, DialogClose,
   TabsRoot, TabsList, TabsTrigger, TabsContent,
 } from 'reka-ui'
+import DeviceTemplates from './DeviceTemplates.vue'
 import HubIcon from './HubIcon.vue'
 import SourceIssueDialog from './SourceIssueDialog.vue'
 import EditSheet from './EditSheet.vue'
@@ -25,7 +26,7 @@ const incidentNames = {sync:'来源同步失败',probe:'节点测试暂时异常
 type Info = { Alerts:Incident[]; Sources: Source[] | null; Nodes: Node[] | null; Presets: Preset[]; Channels: Channel[] | null; Rules: Rule[] | null; Points: Point[]; RuleSets: Ruleset[]; Settings: Settings; Revision: string }
 type Feed = { Page: number; Total: number; Events: { At: string; Action: string; Detail: string }[] }
 type Inquiry = { Layer: string; Rule: string; Policy: string; Action: string; Candidates: number }
-const pages:Record<string,string>={configs:'配置',sources:'来源与节点',rules:'分流规则',ops:'运行记录'}
+const pages:Record<string,string>={configs:'配置',sources:'来源与节点',rules:'模板与规则',ops:'运行记录'}
 const sourceView=ref('list'), rulesView=ref('edit'), opsView=ref('events'), excludedOnly=ref(false)
 const editor=ref<''|'add'|'edit'|'custom'>(''), editorTrigger=ref<HTMLElement|null>(null)
 const showPassword=ref(false), connectionFailed=ref(false)
@@ -381,6 +382,7 @@ function changePage(tab:string|number){
           <details :key="device.ID" class="advanced device-guide"><summary>如何导入</summary>
             <p>{{ device.Help }}</p><ol v-if="device.ID==='linux'"><li>保存为 <code>config.yaml</code>，运行 <code>mihomo -t -f config.yaml</code> 检查。</li><li>运行 <code>mihomo -f config.yaml</code> 启动。</li></ol>
           </details>
+          <button v-if="device.Target!=='nodes'" class="link" @click="rulesView='templates';changePage('rules')">编辑设备模板</button>
           <ul class="config-rows">
             <li v-for="c in activeConfigs" :key="c?.Name ? c.ID : device.ID+'-default'" class="config-row">
               <div><strong>{{ c?.Name || '默认配置' }}</strong>
@@ -451,8 +453,9 @@ function changePage(tab:string|number){
       </TabsContent>
 
       <TabsContent value="rules" class="section">
-        <h1>分流规则</h1>
-        <TaskSwitch v-model="rulesView" label="规则任务" :options="{edit:'我的规则',lookup:'查规则',group:'代理组',external:'外部规则集'}"/>
+        <h1>模板与规则</h1>
+        <TaskSwitch v-model="rulesView" label="规则任务" :options="{edit:'我的规则',templates:'设备模板',lookup:'查规则',group:'代理组',external:'外部规则集'}"/>
+        <DeviceTemplates v-if="rulesView==='templates' && data" :presets="data.Presets" :initial="selectedDevice" @published="run(()=>load())"/>
         <form v-if="rulesView==='group'" class="panel stack" @submit.prevent="run(async()=>{await api('/api/settings','PUT',settings);await load()},'代理组和测试设置已保存。')">
           <h2>代理组和自动测试</h2><p>通过连接测试的节点才会加入代理组。没有可用节点时，需要代理的连接会被拒绝。</p>
           <div class="fields"><label>允许的来源<select v-model="settings.GroupSource"><option value="">所有来源</option><option v-if="settings.GroupSource && !sources.some(s=>s.ID===settings.GroupSource)" :value="settings.GroupSource">原来源已移除（不再入组）</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
@@ -468,7 +471,7 @@ function changePage(tab:string|number){
           <div class="actions"><button class="primary" :disabled="busy || !dirtySettings">保存设置</button><template v-if="dirtySettings"><button type="button" :disabled="busy" @click="resetSettings">撤回更改</button><small>未保存</small></template></div>
         </form>
         <form v-if="rulesView==='edit'" class="panel stack" @submit.prevent="saveRules">
-          <h2>我的规则</h2><p>从上往下匹配，第一条命中就生效。</p><details class="advanced"><summary>规则的优先顺序</summary><p>管理地址 → 我的规则 → 外部规则集 → 默认代理。OpenClash 只下载节点，使用你模板里的规则。</p></details>
+          <h2>我的规则</h2><p>从上往下匹配，第一条命中就生效。</p><details class="advanced"><summary>规则的优先顺序</summary><p>管理地址 → 我的规则 → 外部规则集 → 设备模板 → 默认代理。OpenClash 只下载节点，使用你模板里的规则。</p></details>
           <p v-if="!rules.length">还没有自定义规则。</p>
           <div v-for="(r,i) in rules" :key="i" class="fields rule">
             <label>匹配方式<select v-model="r.Kind"><option v-for="(label,kind) in ruleTypes" :key="kind" :value="kind">{{ label }}</option></select></label>

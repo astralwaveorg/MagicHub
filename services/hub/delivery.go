@@ -146,6 +146,17 @@ func explain(st *State, c Channel, host string, protected ...string) map[string]
 			}
 		}
 	}
+	var template deviceTemplate
+	if raw := st.Templates[c.Preset]; raw != "" && layer == "默认" {
+		template, _ = parseTemplate(c.Preset, raw)
+		for _, line := range template.Rules {
+			r, _ := templateRule(line)
+			if match(r, host) {
+				policy, layer, matched = r.Policy, "设备模板", ruleLine(r)
+				break
+			}
+		}
+	}
 	count, verified := 0, 0
 	for _, a := range st.Assets {
 		if eligible(st, a, c, time.Now()) == "" {
@@ -158,6 +169,20 @@ func explain(st *State, c Channel, host string, protected ...string) map[string]
 	action := policy
 	if (policy == "PROXY" && count == 0) || (policy == "CHAIN" && !chainEligible(st, c, time.Now())) || (policy == "VERIFIED" && verified == 0) {
 		action = "REJECT"
+	}
+	for _, g := range template.Groups {
+		if g.Name != policy {
+			continue
+		}
+		possible := false
+		for _, member := range g.Members {
+			if member == "PROXY" && count > 0 || member == "VERIFIED" && verified > 0 || member == "CHAIN" && chainEligible(st, c, time.Now()) {
+				possible = true
+			}
+		}
+		if !possible {
+			action = "REJECT"
+		}
 	}
 	return map[string]any{"Policy": policy, "Layer": layer, "Rule": matched, "Action": action, "Candidates": count}
 }
@@ -296,6 +321,13 @@ func build(st *State, c Channel, public string, token string, now time.Time) ([]
 			doc["mode"] = "rule"
 			doc["log-level"] = "warning"
 		}
+	}
+	if raw := st.Templates[c.Preset]; raw != "" && p.Target != "nodes" {
+		t, e := parseTemplate(c.Preset, raw)
+		if e != nil {
+			return nil, nil, nil, e
+		}
+		t.apply(doc, p.Target)
 	}
 	b, e := yaml.Marshal(doc)
 	if e == nil && p.Target == "stash" {
