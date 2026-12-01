@@ -329,6 +329,12 @@ proxies:
         if os.getenv("HUB_WG_LIVE") == "1":
             from wg_acceptance import verify
             verify(request, dashboard)
+        # The pinned converter accepts the same strict Trojan TCP node via its
+        # URI reader on Stash. Log neither the real URI nor a rendered secret.
+        tcp=request("/api/sources","POST",{"Kind":"manual","Name":"Trojan TCP fixture","Input":"proxies:\n  - {name: tcp, type: trojan, server: proxy.example, port: 443, password: 'fixture@p:ss', sni: t.example, udp: true}\n"},expected=201)["ID"]
+        request("/api/sources/"+tcp+"/sync","POST")
+        assert not next(n for n in dashboard()["Nodes"] if n["Source"]==tcp)["StashReason"]
+        request("/api/sources/"+tcp,"DELETE")
         # One source must survive both former limits and preserve a late entry.
         bulk_body="proxies:\n"+"".join(f"  - {{name: row-{i}, type: ss, server: bulk.example, port: {12000+i}, cipher: aes-128-gcm, password: fixture-only}}\n" for i in range(512))
         bulk=request("/api/sources","POST",{"Name":"bulk","Kind":"manual","Input":bulk_body},expected=201)["ID"]

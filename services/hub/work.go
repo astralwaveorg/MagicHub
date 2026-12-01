@@ -20,6 +20,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const ingestVersion = "ingest-v3"
+
 func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []byte, seq uint64) error {
 	st, e := h.store.read()
 	if e != nil {
@@ -41,7 +43,7 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 	}
 	var nodes []Asset
 	var excluded importIssues
-	snapshot := digest(append([]byte("ingest-v2:"+h.converter.Revision+":"), b...))
+	snapshot := digest(append([]byte(ingestVersion+":"+h.converter.Revision+":"), b...))
 	unchanged := e == nil && s.Count > 0 && s.Status == "已同步" && s.Snapshot == snapshot
 	if e == nil && !unchanged {
 		nodes, excluded, e = convert(ctx, h.converter, s, b, h.store.key, h.local)
@@ -104,6 +106,7 @@ func (h *Hub) syncSource(ctx context.Context, id, revision string, uploaded []by
 				}
 			}
 			current.Snapshot = snapshot
+			current.IngestVersion = ingestVersion
 			current.Status = "已同步"
 			current.RetryAt = time.Time{}
 			if current.FailureCount > 0 {
@@ -437,6 +440,9 @@ func sourceDue(s Source, now time.Time, interval time.Duration) bool {
 		return false
 	}
 	if s.Status == "来源超过 120 节点，需拆分" || s.Status == "节点池达到 360 个上限" || s.Status == "来源超过输入上限" {
+		return true
+	}
+	if s.Status == "已同步" && s.Count > 0 && s.IngestVersion != ingestVersion && s.RetryAt.IsZero() {
 		return true
 	}
 	if !s.RetryAt.IsZero() {

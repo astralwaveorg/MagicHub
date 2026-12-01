@@ -387,7 +387,7 @@ func rejectedURI(line string) string {
 		}
 		return "VLESS 链接参数无效或无法完整保留"
 	}
-	if !allowed(u.Scheme, "ss trojan hysteria2 hy2 vmess") {
+	if !allowed(u.Scheme, "ss trojan hysteria2 hy2 vmess anytls") {
 		return "分享链接的协议尚不支持"
 	}
 	return "分享链接中的认证或传输参数无法完整保留"
@@ -424,7 +424,7 @@ func uriNode(line string) (Proxy, bool) {
 		return nil, false
 	}
 	switch u.Scheme {
-	case "trojan", "hysteria2", "hy2":
+	case "trojan", "hysteria2", "hy2", "anytls":
 		if u.Scheme == "hy2" {
 			m["type"] = "hysteria2"
 		}
@@ -698,10 +698,16 @@ func (c Converter) render(ctx context.Context, nodes []Proxy, target string) (ma
 	if err != nil {
 		return nil, err
 	}
+	return c.renderData(ctx, b, "text/yaml", target, "")
+}
+func (c Converter) renderData(ctx context.Context, b []byte, media, target, udp string) (map[string]Proxy, error) {
 	if len(b) > 61440 {
 		return nil, errors.New("转换分批超限")
 	}
-	q := url.Values{"target": {target}, "list": {"true"}, "url": {"data:text/yaml;base64," + base64.StdEncoding.EncodeToString(b)}, "expand": {"false"}, "emoji": {"false"}, "append_type": {"false"}, "config": {"data:,enable_rule_generator%3Dfalse"}}
+	q := url.Values{"target": {target}, "list": {"true"}, "url": {"data:" + media + ";base64," + base64.StdEncoding.EncodeToString(b)}, "expand": {"false"}, "emoji": {"false"}, "append_type": {"false"}, "config": {"data:,enable_rule_generator%3Dfalse"}}
+	if udp != "" {
+		q.Set("udp", udp)
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", c.Base+"/sub?"+q.Encode(), nil)
 	if err != nil {
 		return nil, errors.New("转换器地址无效")
@@ -740,6 +746,49 @@ func (c Converter) render(ctx context.Context, nodes []Proxy, target string) (ma
 	}
 	return r, nil
 }
+
+// v1.12.1's Clash-YAML reader and share-link reader handle implicit
+// Trojan TLS differently. Retry only the representable TCP subset, using
+// explicit per-bucket UDP and the same exact field check on the output.
+func (c Converter) stashTrojan(ctx context.Context, input []Proxy, out map[string]Proxy) error {
+	groups := map[string][]string{}
+	for _, m := range input {
+		if str(m, "type") != "trojan" || exact(m, out[str(m, "name")], "stash") || (str(m, "network") != "" && str(m, "network") != "tcp") || m["tfo"] == true || m["ws-opts"] != nil || m["grpc-opts"] != nil {
+			continue
+		}
+		q := url.Values{}
+		if s := str(m, "sni"); s != "" {
+			q.Set("sni", s)
+		}
+		if list, ok := m["alpn"].([]any); ok {
+			v := []string{}
+			for _, part := range list {
+				v = append(v, fmt.Sprint(part))
+			}
+			q.Set("alpn", strings.Join(v, ","))
+		}
+		u := url.URL{Scheme: "trojan", User: url.User(str(m, "password")), Host: net.JoinHostPort(str(m, "server"), fmt.Sprint(nint(m["port"]))), RawQuery: q.Encode(), Fragment: str(m, "name")}
+		k := ""
+		if v, ok := m["udp"].(bool); ok {
+			k = strconv.FormatBool(v)
+		}
+		groups[k] = append(groups[k], u.String())
+	}
+	for udp, lines := range groups {
+		result, e := c.renderData(ctx, []byte(strings.Join(lines, "\n")), "text/plain", "stash", udp)
+		if e != nil {
+			return e
+		}
+		for _, m := range input {
+			id := str(m, "name")
+			if exact(m, result[id], "stash") {
+				out[id] = result[id]
+			}
+		}
+	}
+	return nil
+}
+
 func semantic(m Proxy, target string) []byte {
 	n := Proxy{}
 	for k, v := range m {
@@ -832,6 +881,9 @@ func convert(ctx context.Context, c Converter, source Source, b, key []byte, loc
 		st := map[string]Proxy{}
 		if len(stInput) > 0 {
 			st, e = c.render(ctx, stInput, "stash")
+			if e == nil {
+				e = c.stashTrojan(ctx, stInput, st)
+			}
 			if e != nil {
 				return nil, r, e
 			}

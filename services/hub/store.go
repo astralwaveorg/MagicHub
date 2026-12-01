@@ -49,21 +49,22 @@ type Asset struct {
 	Evidence                             Evidence
 }
 type Source struct {
-	ID           string
-	Name         string
-	Kind         string
-	Input        string
-	Revision     string
-	Status       string
-	Snapshot     string `json:",omitempty"`
-	FailureCount int
-	Checked      time.Time
-	RetryAt      time.Time
-	Count        int
-	Excluded     map[string]int
-	Issues       importIssues `json:",omitempty"`
-	PushHash     string
-	Sequence     uint64
+	ID            string
+	Name          string
+	Kind          string
+	Input         string
+	Revision      string
+	Status        string
+	IngestVersion string `json:",omitempty"`
+	Snapshot      string `json:",omitempty"`
+	FailureCount  int
+	Checked       time.Time
+	RetryAt       time.Time
+	Count         int
+	Excluded      map[string]int
+	Issues        importIssues `json:",omitempty"`
+	PushHash      string
+	Sequence      uint64
 }
 type Rule struct {
 	Kind   string
