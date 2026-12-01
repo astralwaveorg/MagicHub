@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
+	"errors"
+	"io"
+	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -53,4 +57,27 @@ func verifyPassword(hash []byte, password string) bool {
 	}
 	// Keep existing bcrypt passwords usable without truncating a login attempt.
 	return len(password) <= 72 && bcrypt.CompareHashAndPassword(hash, []byte(password)) == nil
+}
+
+// Local operator recovery; the caller restarts the server to clear its in-memory sessions.
+func resetPassword(s *Store, in io.Reader) error {
+	raw, err := io.ReadAll(io.LimitReader(in, 65537))
+	if err != nil || len(raw) > 65536 {
+		return errors.New("无法读取新密码")
+	}
+	password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+	if !validNewPassword(password) || strings.ContainsAny(password, "\r\n") {
+		return errors.New("请通过标准输入提供一行密码，至少 6 位且包含字母和数字")
+	}
+	h := hashPassword(password)
+	return s.change(func(st *State) error {
+		if len(st.Password) == 0 {
+			return errors.New("管理员尚未初始化，请先使用 bootstrap")
+		}
+		st.Password = h
+		st.Bootstrap = ""
+		st.BootstrapUntil = time.Time{}
+		event(st, "重置管理员密码", "")
+		return nil
+	})
 }

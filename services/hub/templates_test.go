@@ -25,7 +25,7 @@ func TestTemplateGroupsAndProtectedRules(t *testing.T) {
 		t.Fatal("Stash accepted Mihomo listener")
 	}
 	b, _, _, err := build(st, c, "https://protected.example", "test", time.Now())
-	if err != nil || !strings.Contains(string(b), "MATCH,PROXY") {
+	if err != nil || !strings.Contains(string(b), "base-geosite-openai") {
 		t.Fatal("default fallback changed")
 	}
 }

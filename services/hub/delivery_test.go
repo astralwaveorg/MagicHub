@@ -34,14 +34,14 @@ func TestStrictFirstMatchAndNoDirectFallback(t *testing.T) {
 	if result["Action"] != "REJECT" || result["Policy"] != "CHAIN" {
 		t.Fatal(result)
 	}
-	if result = explain(st, Channel{}, "api.other.test"); result["Action"] != "REJECT" {
+	if result = explain(st, Channel{}, "api.openai.com"); result["Action"] != "REJECT" {
 		t.Fatal(result)
 	}
 	b, _, _, e := build(st, Channel{Preset: "linux"}, "https://magichub.test", "", time.Now())
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !strings.Contains(string(b), "MATCH,PROXY") || strings.Count(string(b), "- REJECT") != 3 {
+	if !strings.Contains(string(b), "RULE-SET,base-geosite-openai,") {
 		t.Fatal(string(b))
 	}
 }

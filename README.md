@@ -5,7 +5,7 @@
 
 # MagicHub · 个人代理控制中枢
 
-MagicHub 管理自己的订阅、探测节点并向设备分发配置。家庭 OpenClash 可领取 Mihomo 纯节点地址，保留用户已有模板。Stash、Clash Verge Rev、FlClash 和 Mihomo 可领取完整配置。实际通过的环境和未验能力见[交付状态](docs/status.md)。
+MagicHub 管理自己的订阅、探测节点并向设备分发配置。OpenClash 默认只领节点，沿用路由器上的模板。也可以和 Stash、Clash Verge Rev、FlClash、Linux/Mihomo 一样，直接领用基于 [Full Fallback](docs/template/README.md) 的完整配置。实际通过的环境和未验能力见[交付状态](docs/status.md)。
 
 [用户指南](docs/user-guide.md) · [开发与验证](docs/development.md) · [部署、备份与回退](docs/deployment.md) · [设计文档](docs/README.md)
 

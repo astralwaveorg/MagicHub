@@ -143,7 +143,7 @@ func (h *Hub) templateRoutes(m *http.ServeMux) {
 			return
 		}
 		raw := st.Templates[id]
-		reply(w, 200, map[string]any{"Text": raw, "Base": digest([]byte(raw))})
+		reply(w, 200, map[string]any{"Text": raw, "Base": digest([]byte(raw)), "Rules": foundation.Rules, "Groups": foundation.Groups})
 	})
 	edit := func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

@@ -16,6 +16,7 @@ type Preset struct{ ID, Name, Target, Help string }
 
 var presets = []Preset{
 	{"openclash", "家庭路由器 · OpenClash", "nodes", "把地址填入自有模板的 HTTP proxy-provider。原有规则、DNS 和策略照常使用。"},
+	{"openclash-full", "家庭路由器 · OpenClash 完整配置", "mihomo", "在 OpenClash 的配置订阅中添加此地址。使用已有模板时，请切回「仅节点」。"},
 	{"stash", "Apple · Stash", "stash", "在 Stash 从 URL 下载配置。要在家里暂停代理，可在 On Demand 中排除家庭 Wi-Fi。"},
 	{"windows", "Windows · Clash Verge Rev", "mihomo", "在订阅页添加地址并启用配置。按需开启系统代理或 TUN。"},
 	{"android", "Android · FlClash", "mihomo", "添加远程配置并选中它。按系统提示授权 VPN。"},
@@ -69,7 +70,7 @@ func displayName(a Asset, mode string) string {
 	return label + " · " + a.ID[:6]
 }
 func validateRule(r Rule) bool {
-	if !allowed(r.Policy, "PROXY DIRECT REJECT CHAIN VERIFIED") {
+	if !policyAllowed(r.Policy) {
 		return false
 	}
 	switch r.Kind {
@@ -182,6 +183,38 @@ func explain(st *State, c Channel, host string, protected ...string) map[string]
 		}
 		if !possible {
 			action = "REJECT"
+		}
+	}
+	if layer == "默认" {
+		r := baseMatch(host)
+		matched = "MATCH"
+		if r.Key != "" {
+			matched = "RULE-SET,base-" + r.Key
+		}
+		policy, layer = r.Target, "基础模板"
+	}
+	if basePolicy(policy) {
+		// Show the default selection. The device can change select groups or fail over.
+		labels := map[string]string{}
+		for id, a := range st.Assets {
+			if eligible(st, a, c, time.Now()) == "" {
+				labels[id] = id
+			}
+		}
+		first := map[string]string{}
+		for _, g := range baseGroups(st, labels, "mihomo") {
+			first[g["name"].(string)] = g["proxies"].([]string)[0]
+		}
+		action = policy
+		for i := 0; i <= len(first); i++ {
+			next, ok := first[action]
+			if !ok {
+				break
+			}
+			action = next
+		}
+		if _, ok := labels[action]; ok {
+			action = "PROXY"
 		}
 	}
 	return map[string]any{"Policy": policy, "Layer": layer, "Rule": matched, "Action": action, "Candidates": count}
@@ -328,6 +361,9 @@ func build(st *State, c Channel, public string, token string, now time.Time) ([]
 			return nil, nil, nil, e
 		}
 		t.apply(doc, p.Target)
+	}
+	if p.Target != "nodes" {
+		applyFullBase(st, doc, labels, public, p.Target)
 	}
 	b, e := yaml.Marshal(doc)
 	if e == nil && p.Target == "stash" {

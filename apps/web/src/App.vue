@@ -23,7 +23,7 @@ type Settings = { IntervalMinutes: number; Budget: number; GroupSource: string; 
 type Version = { ID: string; At: string; Digest: string; Revoked: boolean; Safe: boolean; Active: boolean }
 type Incident = {Kind:'sync'|'probe'|'delivery';Active:boolean;Count:number;Since:string;Changed:string}
 const incidentNames = {sync:'来源同步失败',probe:'节点测试暂时异常',delivery:'配置没有可用节点'}
-type Info = { Alerts:Incident[]; Sources: Source[] | null; Nodes: Node[] | null; Presets: Preset[]; Channels: Channel[] | null; Rules: Rule[] | null; Points: Point[]; RuleSets: Ruleset[]; Settings: Settings; Revision: string }
+type Info = { Alerts:Incident[]; Sources: Source[] | null; Nodes: Node[] | null; Presets: Preset[]; BasePolicies: string[]; Channels: Channel[] | null; Rules: Rule[] | null; Points: Point[]; RuleSets: Ruleset[]; Settings: Settings; Revision: string }
 type Feed = { Page: number; Total: number; Events: { At: string; Action: string; Detail: string }[] }
 type Inquiry = { Layer: string; Rule: string; Policy: string; Action: string; Candidates: number }
 const pages:Record<string,string>={configs:'配置',sources:'来源与节点',rules:'模板与规则',ops:'运行记录'}
@@ -54,6 +54,7 @@ const devices=computed(()=>(data.value?.Presets || []).map(p=>{
   const [platform,app]=p.Name.split(' · ')
   return {...p,platform:app?platform:'',app:app || p.Name,format:p.Target==='nodes'?'Mihomo 纯节点':p.Target==='stash'?'Stash 完整配置':'Mihomo 完整配置'}
 }))
+const deviceFamily=computed({get:()=>selectedDevice.value==='openclash-full'?'openclash':selectedDevice.value,set:(id:string)=>{selectedDevice.value=id}})
 const device=computed(()=>devices.value.find(p=>p.ID===selectedDevice.value) || devices.value[0])
 const deviceChannels=computed(()=>channels.value.filter(c=>c.Preset===device.value?.ID).sort((a,b)=>a.Name.localeCompare(b.Name,'zh-CN',{numeric:true}) || a.ID.localeCompare(b.ID)))
 const activeConfigs=computed<Array<Channel|null>>(()=>{
@@ -368,17 +369,18 @@ function changePage(tab:string|number){
         <fieldset class="device-picker" :disabled="busy">
           <legend>选择设备</legend>
           <div class="device-options">
-            <label v-for="p in devices" :key="p.ID" class="device-option">
-              <input v-model="selectedDevice" type="radio" name="device" :value="p.ID" :aria-label="p.Name+'，查看配置'" @change="error='';message=''" aria-controls="device-configs">
+            <label v-for="p in devices.filter(x=>x.ID!=='openclash-full')" :key="p.ID" class="device-option">
+              <input v-model="deviceFamily" type="radio" name="device" :value="p.ID" :aria-label="p.Name+'，查看配置'" @change="error='';message=''" aria-controls="device-configs">
               <span class="device-choice"><HubIcon :name="p.ID"/><span><small>{{ p.platform==='家庭路由器'?'路由器':p.platform }}</small><strong>{{ p.app }}</strong></span></span>
             </label>
           </div>
         </fieldset>
         <section v-if="device" id="device-configs" class="panel config-list" aria-labelledby="config-heading">
           <div class="heading">
-            <div><h2 id="config-heading">{{ device.app }} 配置</h2><p>{{ device.Target==='nodes' ? 'Mihomo 纯节点 · 配合自有模板使用' : device.format+' · 含节点和分流规则' }}</p></div>
+            <div><h2 id="config-heading">{{ device.app }} 配置</h2><p>{{ device.Target==='nodes' ? 'Mihomo 纯节点 · 配合自有模板使用' : device.format+' · 按应用分流，故障时自动切换' }}</p></div>
             <button id="new-address" class="secondary" :disabled="busy" @click="openEditor('custom',$event)"><HubIcon name="add"/>新建地址</button>
           </div>
+          <label v-if="deviceFamily==='openclash'">路由器订阅<select v-model="selectedDevice" :disabled="busy"><option value="openclash">仅节点 · 使用自己的模板</option><option value="openclash-full">完整配置 · 使用 MagicHub 分流</option></select></label>
           <details :key="device.ID" class="advanced device-guide"><summary>如何导入</summary>
             <p>{{ device.Help }}</p><ol v-if="device.ID==='linux'"><li>保存为 <code>config.yaml</code>，运行 <code>mihomo -t -f config.yaml</code> 检查。</li><li>运行 <code>mihomo -f config.yaml</code> 启动。</li></ol>
           </details>
@@ -476,7 +478,7 @@ function changePage(tab:string|number){
           <div v-for="(r,i) in rules" :key="i" class="fields rule">
             <label>匹配方式<select v-model="r.Kind"><option v-for="(label,kind) in ruleTypes" :key="kind" :value="kind">{{ label }}</option></select></label>
             <label>{{ r.Kind.startsWith('DOMAIN') ? '域名' : '网段' }}<input v-model.trim="r.Value" required :placeholder="r.Kind.startsWith('DOMAIN') ? 'example.com' : r.Kind==='IP-CIDR6' ? '2001:db8::/32' : '192.0.2.0/24'"></label>
-            <label>如何连接<select v-model="r.Policy"><option v-for="(label,p) in policies" :key="p" :value="p">{{ label }}</option></select></label>
+            <label>如何连接<select v-model="r.Policy"><option v-for="(label,p) in policies" :key="p" :value="p">{{ label }}</option><optgroup label="基础模板策略"><option v-for="p in data?.BasePolicies" :key="p" :value="p">{{ p }}</option></optgroup></select></label>
             <div class="actions"><button type="button" :disabled="i===0" @click="moveRule(i,-1)">上移</button><button type="button" :disabled="i===rules.length-1" @click="moveRule(i,1)">下移</button><button type="button" @click="rules.splice(i,1)">删除规则</button></div>
           </div>
           <div class="actions"><button type="button" @click="rules.push({Kind:'DOMAIN',Value:'',Policy:'PROXY'})">添加规则</button><button class="primary" :disabled="busy || !dirtyRules">保存规则</button><template v-if="dirtyRules"><button type="button" :disabled="busy" @click="resetRules">撤回更改</button><small>未保存</small></template></div>
@@ -489,7 +491,7 @@ function changePage(tab:string|number){
           <div v-if="hit" class="notice" role="status">
             <p><strong>连接结果：{{ policies[hit.Action] || hit.Action }}</strong></p>
             <p>匹配的规则：{{ ruleLayers[hit.Layer] || hit.Layer }} <code>{{ hit.Rule }}</code></p>
-            <p v-if="hit.Policy!==hit.Action">{{ hit.Policy==='CHAIN' ? '规则要求两跳代理，但未设置两跳，或节点不符合条件。' : `规则要求${policies[hit.Policy] || hit.Policy}，但没有符合条件的节点。` }}</p>
+            <p v-if="data?.BasePolicies?.includes(hit.Policy)">策略：{{ hit.Policy }}。按默认选择和所填域名或 IP 预估；设备的手动选择、端口和 DNS 结果可能改变实际路径。</p><p v-else-if="hit.Policy!==hit.Action">{{ hit.Policy==='CHAIN' ? '规则要求两跳代理，但未设置两跳，或节点不符合条件。' : `规则要求${policies[hit.Policy] || hit.Policy}，但没有符合条件的节点。` }}</p>
             <p>代理组：{{ hit.Candidates }} 个节点</p>
           </div><p class="field-help">按当前保存的规则判断。设备上的旧配置或暂停更新的版本可能不同。</p>
         </form>
@@ -498,7 +500,7 @@ function changePage(tab:string|number){
           <form class="stack" @submit.prevent="addRuleset">
             <div class="fields"><label>名称<input v-model="ruleset.Name" required></label><label>规则集地址（HTTPS）<input v-model="ruleset.URL" required type="url"></label>
               <label>文件校验值（SHA-256）<input v-model.trim="ruleset.SHA256" minlength="64" maxlength="64" required></label><label>许可证名称<input v-model.trim="ruleset.License" required></label>
-              <label>如何连接<select v-model="ruleset.Policy"><option v-for="(label,p) in policies" :key="p" :value="p">{{ label }}</option></select></label>
+              <label>如何连接<select v-model="ruleset.Policy"><option v-for="(label,p) in policies" :key="p" :value="p">{{ label }}</option><optgroup label="基础模板策略"><option v-for="p in data?.BasePolicies" :key="p" :value="p">{{ p }}</option></optgroup></select></label>
             </div><button class="primary" :disabled="busy">验证并导入</button>
           </form>
           <div v-for="s in data?.RuleSets" :key="s.ID" class="row"><p>{{ s.Name }} · {{ s.License }} · {{ policies[s.Policy] || s.Policy }} · {{ s.SHA256.slice(0,12) }}</p><button class="danger" :disabled="busy" @click="ask('撤销规则集',`引用「${s.Name}」的配置版本也会被撤销。`,async()=>{await api('/api/rulesets/'+s.ID,'DELETE');await load()},'规则集已撤销。')">撤销规则集</button></div>
@@ -569,9 +571,9 @@ function changePage(tab:string|number){
               <label>设备或应用<select v-model="draft.Preset" @change="draft.Entry='';draft.Exit=''"><option v-for="p in data?.Presets" :key="p.ID" :value="p.ID">{{ p.Name }}</option></select></label>
               <label>节点来源<select v-model="draft.Group"><option value="">所有来源</option><option v-for="s in sources" :key="s.ID" :value="s.ID">{{ s.Name }}</option></select></label>
               <label>节点名称格式<select v-model="draft.Display"><option value="original">名称 + 固定编号</option><option value="region">实测地区 + 名称 + 固定编号</option></select></label>
-              <label v-if="draft.Preset!=='openclash'">如何选节点<select v-model="draft.Strategy"><option value="fallback">故障时自动切换</option><option value="select">手动选择</option><option value="url-test">按延迟选择</option></select></label>
+              <label v-if="draft.Preset!=='openclash'">自定义规则的 PROXY 组选节点方式<select v-model="draft.Strategy"><option value="fallback">故障时自动切换</option><option value="select">手动选择</option><option value="url-test">按延迟选择</option></select></label>
             </div>
-            <details v-if="['windows','android','linux'].includes(draft.Preset)" class="advanced">
+            <details v-if="['windows','android','linux','openclash-full'].includes(draft.Preset)" class="advanced">
               <summary>两跳代理（可选）</summary>
               <p>选择流量依次经过的两个节点。只有设为「使用两跳代理」的规则会走这条路径。请在设备上测试整条路径。</p>
               <p v-if="chainChoices.length<2" class="field-help">当前可选节点不足两个。先测试节点，或改选其他来源。</p>

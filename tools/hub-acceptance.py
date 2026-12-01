@@ -207,10 +207,10 @@ rules: ['MATCH,DIRECT']
         for stage in ("imported", "used", "downloaded"):
             request(receipt_path, "POST", {"Version": current["Version"], "Stage": stage})
         request(receipt_path, "POST", {"Version": "older", "Stage": "imported"}, expected=400)
-        for target in ("stash", "linux", "android", "windows"):
+        for target in ("stash", "linux", "android", "windows", "openclash-full"):
             c = request("/api/channels", "POST", {"Preset": target})
             body, _ = request(c["URL"], raw=True, anon=True)
-            assert b"proxy-groups:" in body and b"MATCH,PROXY" in body and b"DIRECT" not in body
+            assert b"proxy-groups:" in body and b"MATCH," in body and b"base-geosite-openai" in body
             if target == "stash":
                 assert body.splitlines()[0] == ("#SUBSCRIBED "+c["URL"]).encode()
             else:
@@ -226,7 +226,7 @@ rules: ['MATCH,DIRECT']
         base=request("/api/templates/linux")
         template={"Base":base["Base"],"Text":"mixed-port: 8791\nproxy-groups: [{name: Work, type: select, proxies: [PROXY]}]\nrules: [\"DOMAIN-SUFFIX,team.example,Work\"]"}
         preview=request("/api/templates/linux/preview","POST",template)
-        assert preview["Nodes"]==2 and preview["Active"]>=1 and preview["RuleOrder"][-2:]==["DOMAIN-SUFFIX,team.example,Work","MATCH,PROXY"] and "fixture-only" not in json.dumps(preview)
+        assert preview["Nodes"]==2 and preview["Active"]>=1 and preview["RuleOrder"][0]=="DOMAIN-SUFFIX,team.example,Work" and preview["RuleOrder"][-1]=="MATCH,🐟 漏网之鱼" and "fixture-only" not in json.dumps(preview)
         assert b"8791" not in request(linux["URL"],raw=True,anon=True)[0]
         published=request("/api/templates/linux","PUT",template)
         changed=request(linux["URL"],raw=True,anon=True)[0]
@@ -247,14 +247,25 @@ rules: ['MATCH,DIRECT']
         ]})
         config = request(chain["URL"], raw=True, anon=True)[0]
         assert b"dialer-proxy:" in config
-        chain_port = port()
+        chain_port, controller = port(), port()
         chain_config = work / "chain.yaml"
-        chain_config.write_bytes(config.replace(b"mixed-port: 7890", f"mixed-port: {chain_port}".encode()).replace(b"log-level: warning", b"log-level: debug"))
+        chain_config.write_bytes(f"external-controller: 127.0.0.1:{controller}\n".encode()+config.replace(b"mixed-port: 7890", f"mixed-port: {chain_port}".encode()).replace(b"log-level: warning", b"log-level: debug"))
         chain_log = work / "chain.log"
         with chain_log.open("wb") as f:
             chain_process = subprocess.Popen([ENGINE,"-d",work,"-f",chain_config], stdout=f, stderr=f)
         processes.append(chain_process)
         wait_tcp(chain_process,"127.0.0.1",chain_port)
+        # A listening socket precedes first-time rule downloads. Verify that the
+        # running engine actually loaded each provider before exercising routing.
+        ctrl=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        deadline=time.monotonic()+45
+        while time.monotonic()<deadline:
+            try:
+                with ctrl.open(f"http://127.0.0.1:{controller}/providers/rules",timeout=2) as res: loaded=json.load(res)["providers"]
+                if len(loaded)==62 and all(p["ruleCount"]>0 for p in loaded.values()): break
+            except OSError: pass
+            time.sleep(.15)
+        else: raise AssertionError("Mihomo did not load the 62 reference rule providers")
         try:
             result = subprocess.check_output(["curl", "-fsS", "--max-time", "9", "--noproxy", "", "--socks5-hostname",
                   f"127.0.0.1:{chain_port}",fixture_origin + "/trace"])
@@ -280,7 +291,7 @@ rules: ['MATCH,DIRECT']
         assert b"DOMAIN-SUFFIX,example.net" in request(resource, raw=True, anon=True)[0]
         request(resource.replace("/rules/", "/rules/invalid-"), raw=True, anon=True, expected=404)
         request(f"/api/channels/{stash['ID']}/rollback", "POST", {"Version": base})
-        assert b"rule-providers" not in request(stash["URL"], raw=True, anon=True)[0]
+        assert resource.encode() not in request(stash["URL"], raw=True, anon=True)[0]
         request(f"/api/channels/{stash['ID']}/versions/{base}", "DELETE")
         request(f"/api/channels/{stash['ID']}/rollback", "POST", {"Version": base}, expected=400)
         agent_token = request("/api/agent-token", "POST")["Token"]

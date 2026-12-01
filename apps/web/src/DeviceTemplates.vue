@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-type Draft={Text:string;Base:string}
+type Draft={Text:string;Base:string;Rules:{Key:string;Target:string}[];Groups:{Name:string;Kind:string;Refs:string[]}[]}
 type Preview={Active:number;Held:number;Nodes:number;Rules:number;Groups:number;RuleOrder:string[];Port:number}
 const props=defineProps<{presets:{ID:string;Name:string;Target:string}[]; initial:string}>()
 const emit=defineEmits<{published:[]}>()
-const current=ref(props.initial==='openclash'?'stash':props.initial)
+const current=ref(props.initial==='openclash'?'openclash-full':props.initial)
 const saved=ref<Record<string,Draft>>({}), drafts=ref<Record<string,string>>({})
 const text=computed({get:()=>drafts.value[current.value]??'',set:(v:string)=>{drafts.value[current.value]=v;preview.value=undefined;notice.value='';error.value=''}})
 const preview=ref<Preview>(),busy=ref(false),error=ref(''),notice=ref('')
@@ -27,7 +27,7 @@ async function submit(publish:boolean){
  busy.value=true;error.value='';notice.value=''
  try{
   const info=await request<Preview&{Base:string}>(id,publish?'':'/preview',publish?'PUT':'POST',{Text:value,Base:state.Base})
-  if(publish){saved.value[id]={Text:value,Base:info.Base};preview.value=undefined;notice.value=info.Active?'模板已发布。设备下次更新时使用。':'模板已保存。新建此设备的配置时会使用。';emit('published')}
+  if(publish){saved.value[id]={...state,Text:value,Base:info.Base};preview.value=undefined;notice.value=info.Active?'模板已发布。设备下次更新时使用。':'模板已保存。新建此设备的配置时会使用。';emit('published')}
   else preview.value=info
  }catch(e){fail(e);preview.value=undefined}finally{busy.value=false}
 }
@@ -36,12 +36,17 @@ async function readFile(ev:Event){const el=ev.target as HTMLInputElement,f=el.fi
 <template>
  <section class="panel stack" aria-label="设备模板">
   <h2>设备模板</h2>
-  <p>修改手机和电脑的配置。OpenClash 继续用路由器上的模板。</p>
+  <p>完整配置共用一份基础分流模板。选一台设备，可以为它单独调整规则。路由器的纯节点地址不受影响。</p>
   <label>设备<select v-model="current" :disabled="busy"><option v-for="p in presets.filter(x=>x.Target!=='nodes')" :key="p.ID" :value="p.ID">{{ p.Name }}</option></select></label>
   <p v-if="busy" role="status">处理中…</p>
   <template v-if="saved[current]">
+   <details class="advanced"><summary>查看内置分流</summary>
+    <p>按顺序匹配，命中一条就停止。地区优先级只使用当前设备能连接的节点。</p>
+    <ol><li v-for="r in saved[current].Rules" :key="r.Key">{{ r.Key || '其他流量' }} → {{ r.Target }}</li></ol>
+    <details><summary>查看各组的选择顺序</summary><ul><li v-for="g in saved[current].Groups" :key="g.Name">{{ g.Name }}：{{ g.Refs?.length ? g.Refs.join(' → ') : '从符合条件的节点中按延迟选择' }}</li></ul></details>
+   </details>
    <details class="advanced"><summary>模板可以改什么？</summary>
-    <p>可以设置 DNS、增加手选代理组和域名或 IP 规则。Mihomo 还可以设置本机端口。节点由订阅提供。模板规则排在共享规则之后。</p>
+    <p>可以设置 DNS、增加手选代理组和域名或 IP 规则。Mihomo 还可以设置本机端口。节点由订阅提供。模板规则排在个人和外部规则之后、基础分流规则之前。</p>
     <pre class="template-example">{{ example }}</pre>
    </details>
    <label>模板内容<textarea v-model="text" :disabled="busy" rows="9" spellcheck="false" class="template-text" placeholder="留空使用内置模板，也可以粘贴 YAML。"></textarea></label>

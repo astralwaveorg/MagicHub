@@ -39,3 +39,9 @@ SQLite 在线备份使用 `VACUUM INTO`，不能用裸拷正在运行的 SQLite 
 撤回入口时先撤销本次 WAN 转发和对应防护规则，再删除专用 TLS 监听并校验、重载代理。保留原站点、8443 和应用数据。配置变更时在网关与 NAS 分别保存了只针对本次改动的回退脚本；脚本发现配置已变动会停止，避免覆盖后续修改。
 
 「运行记录 → 故障与恢复」把同类故障合并为一条：来源同步失败、探测器异常、配置没有可用节点。恢复后保留 24 小时，历史变化可在操作记录查阅。外部监控可使用已有只读 Agent 密钥轮询 `GET /agent/v1/alerts`，在请求头传 `Authorization: Bearer <密钥>`。响应只含类别、状态、数量和时间；站点不向外部发送通知。需要让监控发通知时，由管理员在自己的监控工具选择目的地。
+
+忘记管理员密码时，在 NAS 的 Bash 终端运行下面的命令。输入不回显。它只重设现有管理员；重启 Hub 后旧登录会话失效，设备订阅地址继续有效。
+
+```bash
+(read -rsp '新密码：' mh_recovery && echo >&2 && printf '%s\n' "$mh_recovery" | docker exec -i magichub-hub-1 hub reset-password) && docker restart magichub-hub-1
+```

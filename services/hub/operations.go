@@ -124,7 +124,7 @@ func (h *Hub) operations(m *http.ServeMux) {
 			return
 		}
 		in.SHA256 = strings.ToLower(in.SHA256)
-		if !safeText(in.Name, 100) || !safeText(in.License, 150) || len(in.SHA256) != 64 || !allowed(in.Policy, "PROXY DIRECT REJECT CHAIN VERIFIED") {
+		if !safeText(in.Name, 100) || !safeText(in.License, 150) || len(in.SHA256) != 64 || !policyAllowed(in.Policy) {
 			failure(w, 400, "请填写名称、许可、策略及固定 SHA-256")
 			return
 		}

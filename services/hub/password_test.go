@@ -37,3 +37,31 @@ func TestPasswordHashes(t *testing.T) {
 		t.Fatal("legacy passwords must still work without accepting truncated login attempts")
 	}
 }
+
+func TestRecoverInitializedAccount(t *testing.T) {
+	s, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.db.Close()
+	if resetPassword(s, strings.NewReader("New123")) == nil {
+		t.Fatal("recovery initialized a new account")
+	}
+	if err = s.change(func(st *State) error {
+		st.Password = hashPassword("Old123")
+		st.Channels["example"] = Channel{ID: "example"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if resetPassword(s, strings.NewReader("short")) == nil {
+		t.Fatal("invalid input accepted")
+	}
+	if err = resetPassword(s, strings.NewReader("New123\n")); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.read()
+	if err != nil || verifyPassword(st.Password, "Old123") || !verifyPassword(st.Password, "New123") || st.Channels["example"].ID != "example" {
+		t.Fatal("recovery did not preserve account data")
+	}
+}

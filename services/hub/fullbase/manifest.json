@@ -1,0 +1,1811 @@
+{
+ "files": {
+  "custom_direct_classical_ip": {
+   "count": 12,
+   "sha": "7705ab26878981c6c6de2b34768a81d73a3578eba8b534c01814e539f3c1750b",
+   "source": "https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/b8830332b30441ef012909f70901382723dbe384/rule/Custom_Direct_Classical_IP.yaml"
+  },
+  "custom_direct_domain": {
+   "count": 1351,
+   "sha": "6148347bb9811a4f16868f4286297c07a0576944b6b0dd5ca87d88eb30a0d497",
+   "source": "https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/b8830332b30441ef012909f70901382723dbe384/rule/Custom_Direct_Domain.yaml"
+  },
+  "custom_port_direct": {
+   "count": 3,
+   "sha": "aea1074724dc97cc24ae77b0dfd2debf89f4ee214c3a347e7d5e684e52198d9e",
+   "source": "https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/b8830332b30441ef012909f70901382723dbe384/rule/Custom_Port_Direct.yaml"
+  },
+  "custom_proxy_classical_ip": {
+   "count": 1,
+   "sha": "7d04c2583bd673d90324decd1ab761865d83797cf023ed6a9ea396d28871e685",
+   "source": "https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/b8830332b30441ef012909f70901382723dbe384/rule/Custom_Proxy_Classical_IP.yaml"
+  },
+  "custom_proxy_domain": {
+   "count": 17,
+   "sha": "05f242943c9b7c028b23ae4837d86c9c8a7d219a0253a1b87323dd8954895fc6",
+   "source": "https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/b8830332b30441ef012909f70901382723dbe384/rule/Custom_Proxy_Domain.yaml"
+  },
+  "geoip-cn": {
+   "count": 9735,
+   "sha": "9a58c5ef8fe4f578d2853a6555b9ee796b23f2864024df2e7b91beb160900dd9",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geoip/classical/cn.list"
+  },
+  "geoip-facebook": {
+   "count": 122,
+   "sha": "3edb954f6a399ec00fd2fd491dfbdbfadbdbf5a99e1c89c40be0e223c53996a5",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geoip/classical/facebook.list"
+  },
+  "geoip-google": {
+   "count": 6915,
+   "sha": "fb2a2302477b664e0cb73643fd2c282c79ff93c1f5815a1b1f3e8473363b46ee",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geoip/classical/google.list"
+  },
+  "geoip-netflix": {
+   "count": 122,
+   "sha": "0f426153972963b5a1e4b2ae1de6d950667f4197f667b155c3531598135eacb7",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geoip/classical/netflix.list"
+  },
+  "geoip-private": {
+   "count": 28,
+   "sha": "942f22ce20101970dc8846f47508392071a0b662401ac6d2728b26de036e12e7",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geoip/classical/private.list"
+  },
+  "geoip-telegram": {
+   "count": 12,
+   "sha": "5f35c10ab9e79bfd327ad55029b89a17a8bf9e483d27eca37ac29dc48d158fbf",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geoip/classical/telegram.list"
+  },
+  "geoip-twitter": {
+   "count": 20,
+   "sha": "7ac8da0f443d3956780a03f49bff9dcb7a52b6f60da601ecb5ea012da6c1c32f",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geoip/classical/twitter.list"
+  },
+  "geosite-anthropic": {
+   "count": 21,
+   "sha": "377ba9cf91deca7e0c52317e03109db0742fd2416766ac0af93b3ca3f591d861",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/anthropic.list"
+  },
+  "geosite-apple": {
+   "count": 1668,
+   "sha": "1b2861b09b7e202acd4c2a0131735cd521b460fc7e150f2c26df6727131854c5",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/apple.list"
+  },
+  "geosite-apple-tvplus": {
+   "count": 8,
+   "sha": "fef01ebd4e911956e22064fd0e5bcffa37161a91afbdd6a8739a8eda41297bcb",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/apple-tvplus.list"
+  },
+  "geosite-bahamut": {
+   "count": 5,
+   "sha": "5b7d8cd7cd6746fddcdeb77f0dab7b646d97673b9e2d32689e3cd53cf5e137b2",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/bahamut.list"
+  },
+  "geosite-bing": {
+   "count": 41,
+   "sha": "b119973bab1d7ea8c442ac50f46cf5640c65995be7397a41d04b94620857b360",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/bing.list"
+  },
+  "geosite-category-ai-!cn": {
+   "count": 220,
+   "sha": "d6ec21ab89d4ea2acd2076ac71db218ae87d7f873920e7ba95d966a620b6f227",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-ai-!cn.list"
+  },
+  "geosite-category-ai-cn": {
+   "count": 129,
+   "sha": "df5cea1422dbf76616153a9128e7adc8f1a82434f6a8ce8dc6df633d52dc9dd5",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-ai-cn.list"
+  },
+  "geosite-category-communication": {
+   "count": 160,
+   "sha": "687ee51f558beb7638922defc844b6a9e23345ea652b437a8296e14462987bd7",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-communication.list"
+  },
+  "geosite-category-container": {
+   "count": 10,
+   "sha": "40c638ad1be4ed9c67d42e18ba94fa55dee084b3d8d8db209264e865773342e8",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-container.list"
+  },
+  "geosite-category-cryptocurrency": {
+   "count": 241,
+   "sha": "48b276b0ceed91a70c3d42fa18e3a6a48b3438d4c477eabb3e730035c0376d16",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-cryptocurrency.list"
+  },
+  "geosite-category-dev": {
+   "count": 702,
+   "sha": "4647c90490a06677d2bb027ecb9d477913346ddd01f020ed15d3e24b01344201",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-dev.list"
+  },
+  "geosite-category-ecommerce": {
+   "count": 1330,
+   "sha": "a84efb91710c56d5450208031ee94b82ad6c41afdd1c90f3a96c904ff611188b",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-ecommerce.list"
+  },
+  "geosite-category-emby": {
+   "count": 83,
+   "sha": "ec286f4efb538e9503550b221694925214263be73a1788e33165e56454d7c482",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-emby.list"
+  },
+  "geosite-category-entertainment": {
+   "count": 2177,
+   "sha": "06db096fcbc8a26d8e2e910abe1c934678d205cd58baf7c2e1b8038f39b54aff",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-entertainment.list"
+  },
+  "geosite-category-game-platforms-download": {
+   "count": 492,
+   "sha": "95eb4f2b84c2b501413157a6794e15ded86e73404f372090d26d01d8e957776d",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-game-platforms-download.list"
+  },
+  "geosite-category-games": {
+   "count": 1072,
+   "sha": "25be56bcdcca6592bd2c87ddcd3c15c482e6a8f47ce1f5e3d37d245c197bd234",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-games.list"
+  },
+  "geosite-category-games@cn": {
+   "count": 40,
+   "sha": "30b2bf9c43f29caac3b9e053f8f175ee05380ff03395f29eb0003e930f2b35da",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-games@cn.list"
+  },
+  "geosite-category-media": {
+   "count": 1598,
+   "sha": "8e9386e1d8ede3111cf9b30810624a199df28627943754285a98d17a26b3015a",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-media.list"
+  },
+  "geosite-category-pt": {
+   "count": 126,
+   "sha": "5d90b8856bfd9f4580338d2cb013c807afe3e10d486c72e946d206cee919f06a",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-pt.list"
+  },
+  "geosite-category-public-tracker": {
+   "count": 262,
+   "sha": "bb9a02b16538abebc5f29ec259bd97a5648cd9c71f5f47d78229d31d074e0083",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-public-tracker.list"
+  },
+  "geosite-category-scholar-!cn": {
+   "count": 466,
+   "sha": "2e865338d38166f1c16ef39634521483743a1b5ae4064e3af5a80ae3afcbda6a",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-scholar-!cn.list"
+  },
+  "geosite-category-social-media-!cn": {
+   "count": 627,
+   "sha": "c3405608b60d616f7e6efc7245eac17bba641f92fb4b2fa2a3889db0a95c79f3",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-social-media-!cn.list"
+  },
+  "geosite-category-speedtest": {
+   "count": 329,
+   "sha": "0cb6f863102c59c6405238ca95ed0fb854eebebc039eda5ce69682617b9f167b",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/category-speedtest.list"
+  },
+  "geosite-cn": {
+   "count": 110177,
+   "sha": "2807eda90e79001b8091edbaaebbdd9e3b03534db68d59fda56689ef93e49f43",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/cn.list"
+  },
+  "geosite-discord": {
+   "count": 28,
+   "sha": "27202dbfd046f4c95c00af4d726d01c7cd49ec4735d92c8d7c9f42a666a44512",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/discord.list"
+  },
+  "geosite-disney": {
+   "count": 225,
+   "sha": "69678eab183f6aedcfa25adfd02d0ed0641b41908f4740cde79de54a7a7dd9be",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/disney.list"
+  },
+  "geosite-docker": {
+   "count": 6,
+   "sha": "0c562e523a4966b8d07ebe6c750ffcc6739a74efdfeee7193bf88f2149dbb392",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/docker.list"
+  },
+  "geosite-geolocation-!cn": {
+   "count": 27401,
+   "sha": "b97e1725bb822aa9345ec5b9a86ec76ccba46053e36569eaccc01a87c2f92433",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/geolocation-!cn.list"
+  },
+  "geosite-gfw": {
+   "count": 4465,
+   "sha": "153f8588d4a2aadabc663414368c8e968ac7434c72d9f86fc5f198d13d92ea09",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/gfw.list"
+  },
+  "geosite-github": {
+   "count": 66,
+   "sha": "598349b3b3f8fec854dc4e1f024c3801a6a02f386a2890be80416e32812c27bc",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/github.list"
+  },
+  "geosite-google": {
+   "count": 1081,
+   "sha": "6b1b8078a5590e0c9a3785418af4fd9613582d6c0283d5f98098fa047cf4f89f",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/google.list"
+  },
+  "geosite-google-gemini": {
+   "count": 50,
+   "sha": "3a08d1368591c12e2ffebc5e1c6a97888595846acb4a01a0260a59020146f63e",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/google-gemini.list"
+  },
+  "geosite-googlefcm": {
+   "count": 12,
+   "sha": "4bb641b2c9253a4e0093e422e5c8bb7dcceca04c7aa9c4149764ad6634dfcbb9",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/googlefcm.list"
+  },
+  "geosite-hbo": {
+   "count": 65,
+   "sha": "cf091afc72337132e12791ba6483c1255962ae8136948ee0269111ca6ea40b3b",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/hbo.list"
+  },
+  "geosite-microsoft": {
+   "count": 763,
+   "sha": "1e8bbcebe3ed7fb7e76438fda0136913772539810e2982572d163082852c8730",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/microsoft.list"
+  },
+  "geosite-netflix": {
+   "count": 28,
+   "sha": "1316c05d2c6e78ee89b391376a770e3b778b24d0cd9c3022abd398f96837d6e6",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/netflix.list"
+  },
+  "geosite-onedrive": {
+   "count": 19,
+   "sha": "a21dc325a7b407410fac3327e209378925acbee38a75fdfad29e5e7182d28a72",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/onedrive.list"
+  },
+  "geosite-openai": {
+   "count": 25,
+   "sha": "44492025f64b7f7c3517764aa64551911cbf19ef9681a31e046ba1a6591c2ab0",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/openai.list"
+  },
+  "geosite-paypal": {
+   "count": 245,
+   "sha": "ce6a7aa4594ecdbb5dc4c1d9183b69e11bbdb44858d67dcc23b9af0963d24461",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/paypal.list"
+  },
+  "geosite-primevideo": {
+   "count": 24,
+   "sha": "d6cd0379b03be10e3660361987806774cb4b5298cb0a26ff96c93c957b51aa0f",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/primevideo.list"
+  },
+  "geosite-private": {
+   "count": 133,
+   "sha": "f6eaa95700c77fbb7013c32f4a08c6f58cbd521d576ef57f1360a920a3f34063",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/private.list"
+  },
+  "geosite-spotify": {
+   "count": 28,
+   "sha": "b07bf47e9835036a3767845bf89d879baa6204436886ae3bb0f84a7210efcf2e",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/spotify.list"
+  },
+  "geosite-steam": {
+   "count": 61,
+   "sha": "125b2595d0d2f110a598a28dbf087cdf7a80b113b5127e37333ce9411ebefd38",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/steam.list"
+  },
+  "geosite-talkatone": {
+   "count": 9,
+   "sha": "47cecc4d3f79091188ff070dda8b3b6458c00e2987bd30db765ae7b8940dbefa",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/talkatone.list"
+  },
+  "geosite-telegram": {
+   "count": 21,
+   "sha": "37f0646c006a0479400080637c112f53a0e4b85c196df9f373a9e43f1e4b3f55",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/telegram.list"
+  },
+  "geosite-tiktok": {
+   "count": 40,
+   "sha": "2e48c563dfa86cd905b6b9980f94b0e349692c30c55299f1a21e7c12ea50ad04",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/tiktok.list"
+  },
+  "geosite-xai": {
+   "count": 5,
+   "sha": "4663ccb782f3fb86bd1153d696cc25f6a98d48951a7926d19f26477256075ea9",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/xai.list"
+  },
+  "geosite-youtube": {
+   "count": 178,
+   "sha": "1bd9e8b22bcefb5d381525e164cd25dac291716482c4239bd5522a0785e28cbc",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/youtube.list"
+  },
+  "geosite-zoom": {
+   "count": 3,
+   "sha": "69de534756fd50e6a87d572c18f621486f31d702e949317b5b80b96e31a10cbc",
+   "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/013293aee016d9d2e9d4999cffbae91445dd38f3/geo/geosite/classical/zoom.list"
+  },
+  "steam_cdn_classical": {
+   "count": 26,
+   "sha": "01f564c5134f7b1d7eb5988850efcbe5fd81581b62980974a14380d7d20ae9d5",
+   "source": "https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/b8830332b30441ef012909f70901382723dbe384/rule/Steam_CDN_Classical.yaml"
+  }
+ },
+ "groups": [
+  {
+   "kind": "fallback",
+   "name": "🚀 故障转移",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "url-test",
+   "name": "♻️ 自动选择",
+   "refs": []
+  },
+  {
+   "kind": "fallback",
+   "name": "📨 Telegram",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎧 Discord",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "📞 Talkatone",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "📹 Zoom",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "💬 即时通讯",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🌐 社交媒体",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🚀 GitHub",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "📦 容器服务",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "💻 开发者服务",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "📚 学术资源",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🤖 ChatGPT",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🤖 Copilot",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🤖 Claude",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🤖 Gemini",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🤖 Grok",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🤖 国外AI服务",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "🤖 国内AI服务",
+   "refs": [
+    "🎯 全球直连",
+    "🚀 故障转移",
+    "♻️ 自动选择",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎶 TikTok",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "📹 YouTube",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎥 Netflix",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎥 DisneyPlus",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎥 HBO",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎥 PrimeVideo",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎥 AppleTV+",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎥 Emby",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🎻 Spotify",
+   "refs": [
+    "🇸🇬 新加坡节点",
+    "🇯🇵 日本节点",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "📺 Bahamut",
+   "refs": [
+    "🇼🇸 台湾节点",
+    "🇭🇰 香港节点",
+    "🚀 故障转移",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🌎 国外媒体",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "📰 新闻资讯",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🛒 国外电商",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🪙 加密货币",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "📢 谷歌FCM",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🇬 谷歌服务",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "🍎 苹果服务",
+   "refs": [
+    "🎯 全球直连",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "Ⓜ️ 微软服务",
+   "refs": [
+    "🎯 全球直连",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "💾 OneDrive",
+   "refs": [
+    "🎯 全球直连",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "💳 PayPal",
+   "refs": [
+    "🎯 全球直连",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "🎮 游戏平台",
+   "refs": [
+    "🎯 全球直连",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "🎮 Steam",
+   "refs": [
+    "🎯 全球直连",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "⏬ PT站点",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "🚀 测速工具",
+   "refs": [
+    "🎯 全球直连",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "🌍 国外域名",
+   "refs": [
+    "🎯 全球直连",
+    "🚀 故障转移",
+    "♻️ 自动选择",
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点"
+   ]
+  },
+  {
+   "kind": "fallback",
+   "name": "🐟 漏网之鱼",
+   "refs": [
+    "🇭🇰 香港节点",
+    "🇺🇸 美国节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇼🇸 台湾节点",
+    "🇰🇷 韩国节点",
+    "🇨🇦 加拿大节点",
+    "🇬🇧 英国节点",
+    "🇫🇷 法国节点",
+    "🇩🇪 德国节点",
+    "🇳🇱 荷兰节点",
+    "🇹🇷 土耳其节点",
+    "🇷🇺 俄罗斯节点",
+    "🌐 其他地区",
+    "🏠 家宽节点",
+    "🐢 低倍率节点",
+    "♻️ 自动选择"
+   ]
+  },
+  {
+   "kind": "select",
+   "name": "🔀 非标端口",
+   "refs": [
+    "🐟 漏网之鱼",
+    "🎯 全球直连"
+   ]
+  },
+  {
+   "kind": "url-test",
+   "name": "🇭🇰 香港节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇺🇸 美国节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇯🇵 日本节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇸🇬 新加坡节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇼🇸 台湾节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇰🇷 韩国节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇨🇦 加拿大节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇬🇧 英国节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇫🇷 法国节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇩🇪 德国节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇳🇱 荷兰节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇹🇷 土耳其节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🇷🇺 俄罗斯节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🌐 其他地区",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🏠 家宽节点",
+   "refs": []
+  },
+  {
+   "kind": "url-test",
+   "name": "🐢 低倍率节点",
+   "refs": []
+  },
+  {
+   "kind": "select",
+   "name": "🎯 全球直连",
+   "refs": [
+    "DIRECT"
+   ]
+  }
+ ],
+ "ini": "32636872682dad0ad1a2b274cdbdd30ad177dcf28fda1b5ca088d3d6ed339a73",
+ "rules": [
+  {
+   "interval": 86400,
+   "key": "geosite-private",
+   "noResolve": false,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 86400,
+   "key": "geoip-private",
+   "noResolve": true,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 1800,
+   "key": "custom_direct_domain",
+   "noResolve": false,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 28800,
+   "key": "custom_direct_classical_ip",
+   "noResolve": false,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 28800,
+   "key": "custom_proxy_domain",
+   "noResolve": false,
+   "target": "🚀 故障转移"
+  },
+  {
+   "interval": 28800,
+   "key": "custom_proxy_classical_ip",
+   "noResolve": false,
+   "target": "🚀 故障转移"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-games@cn",
+   "noResolve": false,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 28800,
+   "key": "steam_cdn_classical",
+   "noResolve": false,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-game-platforms-download",
+   "noResolve": false,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-public-tracker",
+   "noResolve": false,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-zoom",
+   "noResolve": false,
+   "target": "📹 Zoom"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-talkatone",
+   "noResolve": false,
+   "target": "📞 Talkatone"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-telegram",
+   "noResolve": false,
+   "target": "📨 Telegram"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-discord",
+   "noResolve": false,
+   "target": "🎧 Discord"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-communication",
+   "noResolve": false,
+   "target": "💬 即时通讯"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-xai",
+   "noResolve": false,
+   "target": "🤖 Grok"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-social-media-!cn",
+   "noResolve": false,
+   "target": "🌐 社交媒体"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-openai",
+   "noResolve": false,
+   "target": "🤖 ChatGPT"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-onedrive",
+   "noResolve": false,
+   "target": "💾 OneDrive"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-bing",
+   "noResolve": false,
+   "target": "🤖 Copilot"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-anthropic",
+   "noResolve": false,
+   "target": "🤖 Claude"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-google-gemini",
+   "noResolve": false,
+   "target": "🤖 Gemini"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-ai-!cn",
+   "noResolve": false,
+   "target": "🤖 国外AI服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-ai-cn",
+   "noResolve": false,
+   "target": "🤖 国内AI服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-docker",
+   "noResolve": false,
+   "target": "📦 容器服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-container",
+   "noResolve": false,
+   "target": "📦 容器服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-github",
+   "noResolve": false,
+   "target": "🚀 GitHub"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-dev",
+   "noResolve": false,
+   "target": "💻 开发者服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-scholar-!cn",
+   "noResolve": false,
+   "target": "📚 学术资源"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-speedtest",
+   "noResolve": false,
+   "target": "🚀 测速工具"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-steam",
+   "noResolve": false,
+   "target": "🎮 Steam"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-youtube",
+   "noResolve": false,
+   "target": "📹 YouTube"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-apple-tvplus",
+   "noResolve": false,
+   "target": "🎥 AppleTV+"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-apple",
+   "noResolve": false,
+   "target": "🍎 苹果服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-microsoft",
+   "noResolve": false,
+   "target": "Ⓜ️ 微软服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-googlefcm",
+   "noResolve": false,
+   "target": "📢 谷歌FCM"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-google",
+   "noResolve": false,
+   "target": "🇬 谷歌服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-tiktok",
+   "noResolve": false,
+   "target": "🎶 TikTok"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-netflix",
+   "noResolve": false,
+   "target": "🎥 Netflix"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-disney",
+   "noResolve": false,
+   "target": "🎥 DisneyPlus"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-hbo",
+   "noResolve": false,
+   "target": "🎥 HBO"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-primevideo",
+   "noResolve": false,
+   "target": "🎥 PrimeVideo"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-emby",
+   "noResolve": false,
+   "target": "🎥 Emby"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-spotify",
+   "noResolve": false,
+   "target": "🎻 Spotify"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-bahamut",
+   "noResolve": false,
+   "target": "📺 Bahamut"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-games",
+   "noResolve": false,
+   "target": "🎮 游戏平台"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-media",
+   "noResolve": false,
+   "target": "📰 新闻资讯"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-entertainment",
+   "noResolve": false,
+   "target": "🌎 国外媒体"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-pt",
+   "noResolve": false,
+   "target": "⏬ PT站点"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-paypal",
+   "noResolve": false,
+   "target": "💳 PayPal"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-ecommerce",
+   "noResolve": false,
+   "target": "🛒 国外电商"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-category-cryptocurrency",
+   "noResolve": false,
+   "target": "🪙 加密货币"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-gfw",
+   "noResolve": false,
+   "target": "🚀 故障转移"
+  },
+  {
+   "interval": 86400,
+   "key": "geoip-telegram",
+   "noResolve": true,
+   "target": "📨 Telegram"
+  },
+  {
+   "interval": 86400,
+   "key": "geoip-twitter",
+   "noResolve": true,
+   "target": "🌐 社交媒体"
+  },
+  {
+   "interval": 86400,
+   "key": "geoip-facebook",
+   "noResolve": true,
+   "target": "🌐 社交媒体"
+  },
+  {
+   "interval": 86400,
+   "key": "geoip-google",
+   "noResolve": true,
+   "target": "🇬 谷歌服务"
+  },
+  {
+   "interval": 86400,
+   "key": "geoip-netflix",
+   "noResolve": true,
+   "target": "🎥 Netflix"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-geolocation-!cn",
+   "noResolve": false,
+   "target": "🌍 国外域名"
+  },
+  {
+   "interval": 86400,
+   "key": "geosite-cn",
+   "noResolve": false,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 86400,
+   "key": "geoip-cn",
+   "noResolve": true,
+   "target": "🎯 全球直连"
+  },
+  {
+   "interval": 28800,
+   "key": "custom_port_direct",
+   "noResolve": false,
+   "target": "🔀 非标端口"
+  },
+  {
+   "target": "🐟 漏网之鱼"
+  }
+ ]
+}

@@ -219,6 +219,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, agent bool) {
 		}
 		data["Alerts"] = recentIncidents(st, time.Now())
 		data["Presets"] = presets
+		data["BasePolicies"] = policyNames()
 		points := []map[string]string{}
 		for _, p := range st.Points {
 			points = append(points, map[string]string{"ID": p.ID, "Name": p.Name, "Asset": p.Asset})
@@ -554,6 +555,7 @@ func (h *Hub) routes() http.Handler {
 		h.cookie(w, "", -1)
 		respond(w, nil)
 	})
+	m.HandleFunc("GET /base/{file}", serveBase)
 	m.HandleFunc("GET /d/{id}/{token}/config.yaml", h.download)
 	m.HandleFunc("GET /d/{id}/{token}/rules/{name}", h.download)
 	m.HandleFunc("POST /push/{id}", h.push)
@@ -652,6 +654,11 @@ func run() error {
 	defer s.db.Close()
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "reset-password":
+			if len(os.Args) != 2 {
+				return errors.New("usage: hub reset-password < private-input")
+			}
+			return resetPassword(s, os.Stdin)
 		case "bootstrap":
 			token := random(24)
 			e = s.change(func(st *State) error {
@@ -672,7 +679,7 @@ func run() error {
 			}
 			return backup(s, os.Args[2])
 		default:
-			return errors.New("usage: hub [bootstrap|backup FILE|restore FILE]")
+			return errors.New("usage: hub [bootstrap|reset-password|backup FILE|restore FILE]")
 		}
 	}
 	public := strings.TrimRight(get("HUB_PUBLIC", "http://127.0.0.1:4180"), "/")

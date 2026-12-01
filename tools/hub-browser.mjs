@@ -177,7 +177,7 @@ try {
   await tab(3);await button('添加规则');await until("document.querySelector('.section small')?.textContent==='未保存'");
   await click('[data-task=lookup]');
   const lookup = 'form:has(input[placeholder="example.com"])';
-  await input(lookup+' input','example.net');await button('查询',lookup);
+  await input(lookup+' input','api.openai.com');await button('查询',lookup);
   await until("document.querySelector('form [role=status]')?.textContent.includes('连接结果：通过代理')");
   await input(lookup+' input','example.org');await until("!document.querySelector('form [role=status]')");
   await click('[data-task=edit]');await button('撤回更改');await until("!document.querySelector('.section .rule')");
